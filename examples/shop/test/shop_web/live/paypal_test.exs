@@ -13,7 +13,12 @@ defmodule ShopWeb.PayPalTest do
   setup do
     MishkaPay.Test.put_keys(
       "paypal",
-      %{publishable_key: "client_d", secret_key: "secret_d", webhook_secret: "WH-D", mode: :test},
+      %{
+        publishable_key: "client_d",
+        secret_key: "secret_d",
+        webhook_secret: "8FK42612TG051112F",
+        mode: :test
+      },
       "demo"
     )
 
@@ -79,6 +84,87 @@ defmodule ShopWeb.PayPalTest do
 
     assert has_element?(view, "[data-testid=live-disputed][data-disputed=true]")
     refute has_element?(view, "[data-testid=live-risk]")
+  end
+
+  test "a PayPal subscription's plan takes a new price, and the plan is shown as PayPal answers it",
+       %{conn: conn} do
+    {:ok, %MishkaPay.Checkout{id: id}} =
+      MishkaPay.checkout(%{
+        provider: "paypal",
+        tenant: "demo",
+        mode: :subscription,
+        items: [%{name: "Pro", amount: %{amount: "9", currency: "USD"}, interval: :month}],
+        success_url: "https://shop.test/thanks",
+        cancel_url: "https://shop.test/cart",
+        reference: "plan-price-demo"
+      })
+
+    PayPal.subscription(id, "ACTIVE",
+      billing_info: %{
+        "next_billing_time" => "2026-12-29T10:00:00Z",
+        "cycle_executions" => [%{"tenure_type" => "REGULAR", "cycles_completed" => 1}]
+      }
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view
+    |> form("[data-testid=read-subscription-form]", %{"subscription_id" => id})
+    |> render_submit()
+
+    render_async(view)
+    assert has_element?(view, "[data-testid=plan-price-rule]", "10 days")
+    refute has_element?(view, "[data-testid=change-form]")
+
+    view |> element("[data-testid=plan-price-open]") |> render_click()
+    assert has_element?(view, "[data-testid=plan-price-amount][value='9.00']")
+
+    view |> form("[data-testid=plan-price-form]", %{"amount" => "15"}) |> render_submit()
+
+    assert_received {:paypal, "POST", "/v1/billing/plans/P-" <> path, _headers, body}
+    assert path =~ "/update-pricing-schemes"
+
+    assert [%{"billing_cycle_sequence" => 1, "pricing_scheme" => %{"fixed_price" => price}}] =
+             body["pricing_schemes"]
+
+    assert price == %{"currency_code" => "USD", "value" => "15.00"}
+    assert has_element?(view, "[data-testid=plan-price-amount-now]", "$15.00")
+    assert has_element?(view, "[data-testid=plan-price-sequence]", "1")
+  end
+
+  test "a new price for a free trial's cycle is refused in plain words before PayPal is asked",
+       %{conn: conn} do
+    {:ok, %MishkaPay.Checkout{id: id}} =
+      MishkaPay.checkout(%{
+        provider: "paypal",
+        tenant: "demo",
+        mode: :subscription,
+        trial_days: 7,
+        items: [%{name: "Pro", amount: %{amount: "9", currency: "USD"}, interval: :month}],
+        success_url: "https://shop.test/thanks",
+        cancel_url: "https://shop.test/cart",
+        reference: "plan-price-trial"
+      })
+
+    PayPal.subscription(id, "ACTIVE",
+      billing_info: %{"next_billing_time" => "2026-12-06T10:00:00Z"}
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view
+    |> form("[data-testid=read-subscription-form]", %{"subscription_id" => id})
+    |> render_submit()
+
+    render_async(view)
+    view |> element("[data-testid=plan-price-open]") |> render_click()
+
+    view
+    |> form("[data-testid=plan-price-form]", %{"amount" => "15", "cycle" => "1"})
+    |> render_submit()
+
+    assert render(view) =~ "free trial"
+    refute_received {:paypal, "POST", "/v1/billing/plans/P-" <> _path, _headers, _body}
   end
 
   for {situation, reason} <- [paypal_too_old: "too_old", paypal_certificate: "certificate"] do

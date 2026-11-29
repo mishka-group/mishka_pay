@@ -72,6 +72,7 @@ defmodule ShopWeb.SubscriptionsComponentTest do
 
     view = open_subscription(conn)
     assert has_element?(view, "[data-testid=sub-live-metadata]", "eu-shop")
+    refute has_element?(view, "[data-testid=plan-price]")
   end
 
   defp open_subscription(conn) do

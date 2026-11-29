@@ -5,7 +5,8 @@ defmodule ShopWeb.SubscriptionsComponent do
   (`MishkaPay.fetch_subscription/3`), its invoices (`MishkaPay.list_invoices/3`), and the `:cancel`
   (at the period's end or now), `:resume` and `:sync` actions. Below the table,
   `ShopWeb.SubscriptionFinderComponent` lists and searches Stripe's own subscriptions; "Open" on
-  one keeps it here. The page sends it each changed subscription (`changed`) and a subscription to
+  one keeps it here. A PayPal subscription's plan takes a new price
+  (`ShopWeb.PlanPriceComponent`, `MishkaPay.update_plan_price/1`). The page sends it each changed subscription (`changed`) and a subscription to
   open (`open`).
 
   The pause form's date reports its value when it is left (`phx-debounce="blur"`), so a
@@ -436,6 +437,13 @@ defmodule ShopWeb.SubscriptionsComponent do
                 plans={@plans}
                 tenant={@tenant}
               />
+              <.live_component
+                :if={active?(live.subscription) and plan_prices?(@selected)}
+                module={ShopWeb.PlanPriceComponent}
+                id="plan-price"
+                subscription={live.subscription}
+                tenant={@tenant}
+              />
             </.async_result>
           </div>
         </div>
@@ -849,6 +857,11 @@ defmodule ShopWeb.SubscriptionsComponent do
 
   defp schedules?(%{provider: provider}),
     do: match?({:ok, _provider}, MishkaPay.Provider.capable(provider, :subscription_schedule))
+
+  # A new price for the plan a subscription follows: a provider whose subscriptions each follow a
+  # plan of their own (PayPal; not Stripe, whose prices never change).
+  defp plan_prices?(%{provider: provider}),
+    do: match?({:ok, _provider}, MishkaPay.Provider.capable(provider, :plan_price_update))
 
   # A typed id names its provider: PayPal's subscriptions are `I-...`, Stripe's `sub_...`.
   defp provider_of("I-" <> _paypal), do: "paypal"
