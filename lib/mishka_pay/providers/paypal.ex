@@ -16,7 +16,8 @@ defmodule MishkaPay.Providers.PayPal do
     * `:publishable_key`: the app's client id; `:secret_key`: its secret. Mishka Pay gets an OAuth
       token with them and keeps it until shortly before it expires
       (`MishkaPay.Helpers.TokenCache`).
-    * `:webhook_secret`: the id of the webhook in the PayPal app (`WH-...`): PayPal checks each
+    * `:webhook_secret`: the Webhook ID of the webhook in the PayPal app (capital letters and
+      digits, such as `8FK42612TG051112F`): PayPal checks each
       message's signature itself, given that id.
     * `:mode`: `:test` talks to PayPal's sandbox, `:live` to PayPal.
 
@@ -48,8 +49,8 @@ defmodule MishkaPay.Providers.PayPal do
       price goes on its regular cycle (or the cycle named), in the plan's own currency, and a free
       trial or another currency is refused before any write; the plan is read again and answered as
       a `MishkaPay.Plan`. PayPal emails each subscriber of the plan, and a cycle that bills within
-      ten days of the change still bills the old price once; a plan PayPal does not let change
-      (an inactive one) is its `Errors.Rejected` with PayPal's issue as `:code`.
+      ten days of the change still bills the old price once. PayPal changes an inactive plan's
+      price too; what it refuses is its `Errors.Rejected` with PayPal's issue as `:code`.
     * `raw_request/2` calls any path of PayPal's REST API with the site's OAuth token, a write's
       body as JSON and its reference (with the method and path) as `PayPal-Request-Id`, and
       answers PayPal's JSON as it is (`{}` for an empty answer). PayPal has no API version or

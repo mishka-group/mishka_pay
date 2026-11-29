@@ -15,7 +15,7 @@ defmodule MishkaPay.Providers.PayPalTest do
   @keys %{
     publishable_key: "client_a",
     secret_key: "secret_a",
-    webhook_secret: "WH-1",
+    webhook_secret: "8FK42612TG051112F",
     mode: :test
   }
 
@@ -1036,16 +1036,14 @@ defmodule MishkaPay.Providers.PayPalTest do
       refute_received {:paypal, "POST", "/v1/billing/plans/" <> _, _headers, _body}
     end
 
-    test "an inactive plan and one PayPal does not have are PayPal's own refusals" do
+    test "an inactive plan's price changes too, as at PayPal; one PayPal does not have is its 404" do
       {_id, plan_id} = subscribed_plan()
       PayPalStub.plan(plan_id, "INACTIVE")
 
-      assert {:error,
-              %Errors.Rejected{
-                provider: "paypal",
-                status: 422,
-                code: "PRICING_SCHEME_UPDATE_NOT_ALLOWED"
-              }} = MishkaPay.update_plan_price(new_price(plan_id))
+      assert {:ok, %MishkaPay.Plan{status: :inactive, amount: amount}} =
+               MishkaPay.update_plan_price(new_price(plan_id))
+
+      assert amount == Money.new(:USD, "15.00")
 
       assert {:error, %Errors.Rejected{status: 404, code: "resource_missing"}} =
                MishkaPay.update_plan_price(new_price("P-NOSUCHPLAN0000"))
@@ -1163,7 +1161,7 @@ defmodule MishkaPay.Providers.PayPalTest do
                PayPal.verify_webhook(JSON.encode!(@event), headers("good"), keys)
 
       {_headers, body} = paypal_request("POST", "/v1/notifications/verify-webhook-signature")
-      assert body["webhook_id"] == "WH-1"
+      assert body["webhook_id"] == "8FK42612TG051112F"
       assert body["webhook_event"]["id"] == "WH-EVT-1"
     end
 
@@ -1178,7 +1176,9 @@ defmodule MishkaPay.Providers.PayPalTest do
 
       assert_received {:paypal_raw, "/v1/notifications/verify-webhook-signature", sent}
       assert String.ends_with?(sent, ~s("webhook_event":) <> payload <> "}")
-      assert %{"webhook_id" => "WH-1", "transmission_sig" => "good"} = JSON.decode!(sent)
+
+      assert %{"webhook_id" => "8FK42612TG051112F", "transmission_sig" => "good"} =
+               JSON.decode!(sent)
     end
 
     test "a message PayPal does not confirm, one without its headers, and a site without a webhook id are refused" do
@@ -1301,8 +1301,10 @@ defmodule MishkaPay.Providers.PayPalTest do
       assert {:ok, %{endpoint: nil, missing: missing}} = WebhookEndpoint.check("site-a", url)
       assert missing == PayPal.handled_events()
 
-      assert {:ok, %WebhookEndpoint{id: "WH-" <> _ = id, url: ^url, enabled_events: events}} =
+      assert {:ok, %WebhookEndpoint{id: id, url: ^url, enabled_events: events}} =
                WebhookEndpoint.ensure("site-a", url)
+
+      assert id =~ ~r/\A[A-Z0-9]{17}\z/
 
       assert events == PayPal.handled_events()
       {headers, _body} = paypal_request("POST", "/v1/notifications/webhooks")
@@ -1338,6 +1340,10 @@ defmodule MishkaPay.Providers.PayPalTest do
       assert patch["op"] == "replace" and patch["path"] == "/event_types"
 
       assert :ok = WebhookEndpoint.delete("site-a", id)
+
+      assert {:error, %Errors.Rejected{status: 404}} =
+               WebhookEndpoint.delete("site-a", "WH-1AB2C3D4")
+
       assert {:ok, %{endpoint: nil}} = WebhookEndpoint.check("site-a", url)
 
       assert [webhook_endpoint: :ok] =
@@ -1347,7 +1353,8 @@ defmodule MishkaPay.Providers.PayPalTest do
 
       for {call, field} <- [
             {fn -> WebhookEndpoint.ensure("site-a", "http://shop.test/x") end, :url},
-            {fn -> WebhookEndpoint.delete("site-a", "WH-1/../x") end, :id}
+            {fn -> WebhookEndpoint.delete("site-a", "8FK42612TG051112F/../x") end, :id},
+            {fn -> WebhookEndpoint.delete("site-a", "8fk42612tg051112f") end, :id}
           ] do
         assert {:error, %Errors.Invalid{errors: [%{field: ^field}]}} = call.()
       end

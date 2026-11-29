@@ -76,12 +76,12 @@ Make a sandbox app in PayPal's developer dashboard and put its keys in `.env`:
 PAYPAL_CLIENT_ID=...
 PAYPAL_CLIENT_SECRET=...
 # Only for webhooks: the id of the app's webhook, sent to https://<public host>/pay/webhooks/paypal/demo.
-PAYPAL_WEBHOOK_ID=WH-...
+PAYPAL_WEBHOOK_ID=8FK42612TG051112F
 ```
 
 The webhook can be made from code instead of the dashboard:
 `MishkaPay.Providers.PayPal.WebhookEndpoint.ensure("demo", "https://<public host>/pay/webhooks/paypal/demo")`
-answers its `WH-...` id with every event Mishka Pay acts on, the buyer's disputes
+answers its id (such as `8FK42612TG051112F`) with every event Mishka Pay acts on, the buyer's disputes
 (`CUSTOMER.DISPUTE.*`) included: a webhook made before them needs `ensure` again to hear them. A
 dispute or a reversed capture marks the payment disputed, as a Stripe chargeback does.
 

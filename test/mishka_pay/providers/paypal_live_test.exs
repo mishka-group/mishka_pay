@@ -113,8 +113,10 @@ defmodule MishkaPay.Providers.PayPalLiveTest do
 
     url = "https://shop.test/pay/webhooks/paypal/live-#{run}"
 
-    assert {:ok, %WebhookEndpoint{id: "WH-" <> _ = webhook, enabled_events: events}} =
+    assert {:ok, %WebhookEndpoint{id: webhook, enabled_events: events}} =
              WebhookEndpoint.ensure(nil, url)
+
+    assert webhook =~ ~r/\A[A-Z0-9]{10,40}\z/
 
     try do
       assert Enum.sort(events) == Enum.sort(PayPal.handled_events())
@@ -124,7 +126,7 @@ defmodule MishkaPay.Providers.PayPalLiveTest do
     end
   end
 
-  test "a plan's new price goes on its regular cycle after the trial, and PayPal refuses it on an inactive plan" do
+  test "a plan's new price goes on its regular cycle after the trial, an inactive plan's too" do
     {:ok, %Checkout{id: id}} =
       MishkaPay.checkout(%{
         provider: "paypal",
@@ -162,8 +164,10 @@ defmodule MishkaPay.Providers.PayPalLiveTest do
                reference: "deactivate-#{plan_id}"
              })
 
-    assert {:error, %Errors.Rejected{status: 422, code: "PRICING_SCHEME_UPDATE_NOT_ALLOWED"}} =
+    assert {:ok, %Plan{status: :inactive, amount: changed}} =
              MishkaPay.update_plan_price(%{new_price | amount: %{amount: "13", currency: "USD"}})
+
+    assert changed == Money.new(:USD, "13.00")
 
     assert {:error, %Errors.Rejected{code: "resource_missing"}} =
              MishkaPay.update_plan_price(%{new_price | plan_id: "P-0000000000000000000000AA"})

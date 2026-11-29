@@ -124,7 +124,7 @@ change = %{provider: "stripe", tenant: site.id, subscription_id: sub.id,
   `billing_cycle_sequence:` (1 to 99) names another, and a free trial cycle is refused.
 - PayPal emails every subscriber of the plan, and a cycle that bills within ten days of the
   change still bills the old price once: the first bill at the new price is the first one more
-  than ten days away. A plan PayPal does not let change (an inactive one) answers
+  than ten days away. PayPal changes an inactive plan's price too; what it refuses answers
   `Errors.Rejected` with PayPal's issue as `:code`.
 
 ## Planning changes ahead: schedules

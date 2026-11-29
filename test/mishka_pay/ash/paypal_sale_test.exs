@@ -27,7 +27,12 @@ defmodule MishkaPay.Ash.PayPalSaleTest do
 
     MishkaPay.Test.put_keys(
       "paypal",
-      %{publishable_key: "client_s", secret_key: "secret_s", webhook_secret: "WH-1", mode: :test},
+      %{
+        publishable_key: "client_s",
+        secret_key: "secret_s",
+        webhook_secret: "8FK42612TG051112F",
+        mode: :test
+      },
       "site-a"
     )
 

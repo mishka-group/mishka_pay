@@ -10,7 +10,8 @@ Read more: [Take payments with PayPal](https://mishka.tools/pay/docs/paypal) and
 [Capabilities by provider](https://mishka.tools/pay/docs/capabilities).
 
 - Keys: `publishable_key` is the app's client id, `secret_key` its secret, `webhook_secret` the
-  webhook id (`WH-...`), `mode` sandbox (`:test`) or live.
+  Webhook ID from the PayPal app (capital letters and digits, such as `8FK42612TG051112F`; `WH-...`
+  is the shape of its events' ids), `mode` sandbox (`:test`) or live.
 - A checkout is a PayPal Order; the buyer returns to `success_url` with the Order id in `token`
   (`MishkaPay.return_checkout_id/2` reads it, or a subscription's `subscription_id`). A
   `success_url` made for Stripe (`?session_id={CHECKOUT_SESSION_ID}`) is sent without the
@@ -50,7 +51,7 @@ Read more: [Take payments with PayPal](https://mishka.tools/pay/docs/paypal) and
 - Webhooks are verified by PayPal's own API; they cannot be simulated locally.
   `MishkaPay.Providers.PayPal.WebhookEndpoint.ensure(tenant, url)` makes the site's webhook in
   its PayPal app with `MishkaPay.Providers.PayPal.handled_events/0` (or adds the ones it lacks),
-  and answers its id (`WH-...`): keep it as the site's `webhook_secret`. `check/2` changes
+  and answers its id (such as `8FK42612TG051112F`): keep it as the site's `webhook_secret`. `check/2` changes
   nothing; `delete/2` takes the id; `MishkaPay.Check.run(provider: "paypal", webhook_url: url)`
   checks it. The URL must be `https`. Before PayPal is asked, a message whose
   `paypal-transmission-time` is more than 300 seconds from now (`config :mishka_pay,

@@ -13,7 +13,7 @@ defmodule MishkaPay.Test.PayPal do
       setup do
         MishkaPay.Test.start_plugin!(MishkaPay.Providers.PayPal)
         MishkaPay.Test.put_keys("paypal", %{publishable_key: "client_1", secret_key: "secret_1",
-          webhook_secret: "WH-1", mode: :test})
+          webhook_secret: "8FK42612TG051112F", mode: :test})
         MishkaPay.Test.PayPal.stub!()
       end
 
@@ -30,10 +30,11 @@ defmodule MishkaPay.Test.PayPal do
   own amount; `declined: true` declines the capture), `dispute/3` opens a buyer's dispute on a
   captured Order (`GET /v1/customer/disputes` lists it by the capture's id), `subscription/3` a subscription (`"ACTIVE"` with `:billing_info` and
   `:transactions`), `plan/2` a billing plan (`"INACTIVE"`). A plan's new price
-  (`update-pricing-schemes`) bumps its pricing scheme's `version`, and a subscription read after
-  shows its plan as it is now. An inactive plan's price change is refused with 422
-  `PRICING_SCHEME_UPDATE_NOT_ALLOWED`, another currency with `CURRENCY_MISMATCH` and a cycle the
-  plan has not with `INVALID_BILLING_CYCLE_SEQUENCE`. A webhook message is verified when its `paypal-transmission-sig` header is
+  (`update-pricing-schemes`) bumps its pricing scheme's `version`, an inactive plan's too, as
+  PayPal's sandbox does, and a subscription read after shows its plan as it is now. Another
+  currency is refused with 422 `CURRENCY_MISMATCH` and a cycle the plan has not with
+  `INVALID_BILLING_CYCLE_SEQUENCE`. A webhook's id is seventeen capital letters and digits
+  (`8FK42612TG051112F`), as PayPal makes them; `WH-...` is the shape of its events' ids. A webhook message is verified when its `paypal-transmission-sig` header is
   `"good"`. Every answer carries a `PayPal-Debug-Id` header, `"f3a1c2b4d5e60"`, and a declined
   capture its `information_link`, as PayPal's do.
 
@@ -313,7 +314,7 @@ defmodule MishkaPay.Test.PayPal do
 
   defp answer(conn, "POST", ["v1", "notifications", "webhooks"], body) do
     webhook = %{
-      "id" => "WH-" <> paypal_id(),
+      "id" => webhook_id(),
       "url" => body["url"],
       "event_types" => body["event_types"]
     }
@@ -433,10 +434,8 @@ defmodule MishkaPay.Test.PayPal do
     end
   end
 
-  # PayPal changes an active plan's priced cycles, in the plan's currency, each to a new version.
-  defp priced(%{"status" => status}, _schemes) when status != "ACTIVE",
-    do: {:refused, "PRICING_SCHEME_UPDATE_NOT_ALLOWED"}
-
+  # PayPal changes a plan's priced cycles, in the plan's currency, each to a new version, whatever
+  # the plan's status (its sandbox changes an inactive plan's price too).
   defp priced(plan, schemes) do
     Enum.reduce_while(schemes, {:ok, plan["billing_cycles"]}, fn scheme, {:ok, cycles} ->
       case reprice(cycles, scheme) do
@@ -480,6 +479,11 @@ defmodule MishkaPay.Test.PayPal do
       "debug_id" => @debug_id
     })
   end
+
+  # A PayPal webhook's id is seventeen capital letters and digits.
+  defp webhook_id,
+    do:
+      "8FK" <> String.pad_leading(Integer.to_string(System.unique_integer([:positive])), 14, "0")
 
   # A PayPal id is twelve or more letters and digits, whatever the counter is.
   defp paypal_id,
