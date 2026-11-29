@@ -29,7 +29,11 @@ defmodule MishkaPay.Test.PayPal do
   `order/3` puts an Order in a state (an `"APPROVED"` one is captured when read, for the Order's
   own amount; `declined: true` declines the capture), `dispute/3` opens a buyer's dispute on a
   captured Order (`GET /v1/customer/disputes` lists it by the capture's id), `subscription/3` a subscription (`"ACTIVE"` with `:billing_info` and
-  `:transactions`). A webhook message is verified when its `paypal-transmission-sig` header is
+  `:transactions`), `plan/2` a billing plan (`"INACTIVE"`). A plan's new price
+  (`update-pricing-schemes`) bumps its pricing scheme's `version`, and a subscription read after
+  shows its plan as it is now. An inactive plan's price change is refused with 422
+  `PRICING_SCHEME_UPDATE_NOT_ALLOWED`, another currency with `CURRENCY_MISMATCH` and a cycle the
+  plan has not with `INVALID_BILLING_CYCLE_SEQUENCE`. A webhook message is verified when its `paypal-transmission-sig` header is
   `"good"`. Every answer carries a `PayPal-Debug-Id` header, `"f3a1c2b4d5e60"`, and a declined
   capture its `information_link`, as PayPal's do.
 
@@ -116,7 +120,7 @@ defmodule MishkaPay.Test.PayPal do
   SUSPENDED...): `:billing_info` and `:transactions` as PayPal would answer them.
   """
   def subscription(id, status, opts \\ []) do
-    sub = Map.get(held(:subscriptions), id) || new_subscription(id, opts[:plan] || plan(%{}))
+    sub = Map.get(held(:subscriptions), id) || new_subscription(id, opts[:plan] || new_plan(%{}))
 
     sub =
       sub
@@ -126,6 +130,12 @@ defmodule MishkaPay.Test.PayPal do
       |> Map.put("transactions", opts[:transactions] || sub["transactions"] || [])
 
     put_held(:subscriptions, id, sub)
+    :ok
+  end
+
+  @doc ~s{Puts the billing plan `id` made earlier in PayPal's `status` (`"ACTIVE"`, `"INACTIVE"`).}
+  def plan(id, status) do
+    put_held(:plans, id, Map.put(Map.fetch!(held(:plans), id), "status", status))
     :ok
   end
 
@@ -345,9 +355,27 @@ defmodule MishkaPay.Test.PayPal do
   end
 
   defp answer(conn, "POST", ["v1", "billing", "plans"], body) do
-    plan = plan(body)
+    plan = new_plan(body)
     put_held(:plans, plan["id"], plan)
     reply(conn, 201, Map.take(plan, ["id", "product_id", "name", "status"]))
+  end
+
+  defp answer(conn, "GET", ["v1", "billing", "plans", id], _body) do
+    case held(:plans)[id] do
+      nil -> not_found(conn)
+      plan -> reply(conn, 200, plan)
+    end
+  end
+
+  defp answer(conn, "POST", ["v1", "billing", "plans", id, "update-pricing-schemes"], body) do
+    with %{} = plan <- held(:plans)[id],
+         {:ok, cycles} <- priced(plan, body["pricing_schemes"]) do
+      put_held(:plans, id, %{plan | "billing_cycles" => cycles})
+      send_resp(conn, 204, "")
+    else
+      nil -> not_found(conn)
+      {:refused, issue} -> unprocessable(conn, issue)
+    end
   end
 
   defp answer(conn, "POST", ["v1", "billing", "subscriptions"], body) do
@@ -366,7 +394,7 @@ defmodule MishkaPay.Test.PayPal do
   defp answer(conn, "GET", ["v1", "billing", "subscriptions", id], _body) do
     case held(:subscriptions)[id] do
       nil -> not_found(conn)
-      sub -> reply(conn, 200, Map.drop(sub, ["transactions"]))
+      sub -> reply(conn, 200, sub |> current_plan() |> Map.drop(["transactions"]))
     end
   end
 
@@ -397,6 +425,62 @@ defmodule MishkaPay.Test.PayPal do
     reply(conn, 200, %{"verification_status" => status})
   end
 
+  # A subscription shows its plan as PayPal has it now, a new price included.
+  defp current_plan(%{"plan_id" => plan_id} = sub) do
+    case held(:plans)[plan_id] do
+      nil -> sub
+      plan -> %{sub | "plan" => Map.drop(plan, ["id", "status"])}
+    end
+  end
+
+  # PayPal changes an active plan's priced cycles, in the plan's currency, each to a new version.
+  defp priced(%{"status" => status}, _schemes) when status != "ACTIVE",
+    do: {:refused, "PRICING_SCHEME_UPDATE_NOT_ALLOWED"}
+
+  defp priced(plan, schemes) do
+    Enum.reduce_while(schemes, {:ok, plan["billing_cycles"]}, fn scheme, {:ok, cycles} ->
+      case reprice(cycles, scheme) do
+        {:ok, _cycles} = repriced -> {:cont, repriced}
+        refused -> {:halt, refused}
+      end
+    end)
+  end
+
+  defp reprice(cycles, %{
+         "billing_cycle_sequence" => sequence,
+         "pricing_scheme" => %{"fixed_price" => %{"currency_code" => new_currency} = new}
+       }) do
+    case Enum.find(cycles, &(&1["sequence"] == sequence)) do
+      %{"pricing_scheme" => %{"fixed_price" => %{"currency_code" => currency}}}
+      when currency != new_currency ->
+        {:refused, "CURRENCY_MISMATCH"}
+
+      %{"pricing_scheme" => %{"fixed_price" => _old} = current} ->
+        changed =
+          current
+          |> Map.put("fixed_price", new)
+          |> Map.put("version", (current["version"] || 1) + 1)
+          |> Map.put("update_time", "2026-11-20T10:00:00Z")
+
+        {:ok,
+         Enum.map(cycles, fn
+           %{"sequence" => ^sequence} = cycle -> %{cycle | "pricing_scheme" => changed}
+           other -> other
+         end)}
+
+      _none_or_free ->
+        {:refused, "INVALID_BILLING_CYCLE_SEQUENCE"}
+    end
+  end
+
+  defp unprocessable(conn, issue) do
+    reply(conn, 422, %{
+      "name" => "UNPROCESSABLE_ENTITY",
+      "details" => [%{"issue" => issue}],
+      "debug_id" => @debug_id
+    })
+  end
+
   # A PayPal id is twelve or more letters and digits, whatever the counter is.
   defp paypal_id,
     do:
@@ -409,15 +493,17 @@ defmodule MishkaPay.Test.PayPal do
     })
   end
 
-  defp plan(body) do
+  defp new_plan(body) do
     %{
       "id" => "P-PLAN#{System.unique_integer([:positive])}",
       "product_id" => body["product_id"] || "PROD-1",
       "name" => body["name"] || "Pro monthly",
       "status" => "ACTIVE",
       "quantity_supported" => true,
+      "create_time" => "2026-11-16T09:00:00Z",
+      "update_time" => "2026-11-16T09:00:00Z",
       "billing_cycles" =>
-        body["billing_cycles"] ||
+        versioned(body["billing_cycles"]) ||
           [
             %{
               "tenure_type" => "REGULAR",
@@ -430,6 +516,30 @@ defmodule MishkaPay.Test.PayPal do
             }
           ]
     }
+  end
+
+  # PayPal answers each priced cycle with its scheme's version and times.
+  defp versioned(nil), do: nil
+
+  defp versioned(cycles) do
+    Enum.map(cycles, fn
+      %{"pricing_scheme" => %{} = scheme} = cycle ->
+        %{
+          cycle
+          | "pricing_scheme" =>
+              Map.merge(
+                %{
+                  "version" => 1,
+                  "create_time" => "2026-11-16T09:00:00Z",
+                  "update_time" => "2026-11-16T09:00:00Z"
+                },
+                scheme
+              )
+        }
+
+      free ->
+        free
+    end)
   end
 
   defp new_subscription(id, plan) do

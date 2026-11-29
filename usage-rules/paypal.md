@@ -1,7 +1,7 @@
 # Rules for PayPal in Mishka Pay
 
 `MishkaPay.Providers.PayPal` (id `"paypal"`) is supported with a smaller set than Stripe's:
-`:checkout`, `:refund`, `:subscription`, `:webhook` and `:raw_request`. Checkout, capture, refunds
+`:checkout`, `:refund`, `:subscription`, `:plan_price_update`, `:webhook` and `:raw_request`. Checkout, capture, refunds
 (once, or many with a reference), subscriptions and verified webhooks work as with Stripe. Anything
 else is refused before any request (the list below); `MishkaPay.Provider.capable/2` asks at
 runtime.
@@ -32,6 +32,13 @@ Read more: [Take payments with PayPal](https://mishka.tools/pay/docs/paypal) and
   `fetch_subscription/3`. Bills: `list_invoices("paypal", tenant, subscription_id: id)` and
   `upcoming_invoice/3`. Cancel with `at: :now`; PayPal has no cancel at the period's end, so
   that and `resume_subscription/3` are refused.
+- A plan's new price: `MishkaPay.update_plan_price(%{provider: "paypal", tenant:, plan_id:,
+  amount:})` (`POST /v1/billing/plans/{id}/update-pricing-schemes`), with the plan id from the
+  subscription's item `:id`. It reads the plan first, so the price goes on the regular cycle
+  (after the trial) in the plan's currency, and answers the `MishkaPay.Plan` read again. It is
+  for every subscriber of the plan: PayPal emails them, and a bill within ten days of the change
+  still takes the old price once. A checkout in `mode: :subscription` makes its own plan, so a
+  new buyer of a new price gets a new plan.
 - Not supported: a subscription with more than one price, listing or searching subscriptions
   (`:subscription_list`), invoice items (`:invoice_item`), credit notes (`:credit_note`), subscription schedules (`:subscription_schedule`), fraud warnings and reviews (`:fraud`), payment and setup intents for a card form of the site's own (`:intent`), tax rates (`:tax_rate`), tax registrations and settings (`:tax_setup`), connected accounts, their links, application fees and a checkout for a seller (`:connect`; keys' `account_id` is ignored), transfers (`:transfer`), payouts, their schedule and the bank they go to (`:payout`, `:payout_schedule`, `:payout_destination`), a customer's bills, one bill by id,
   changing or pausing a subscription, provider price ids, merchant of record, metadata, currencies PayPal

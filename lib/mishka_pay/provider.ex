@@ -60,6 +60,7 @@ defmodule MishkaPay.Provider do
     * `:subscription_change`: `change_subscription/2`, `preview_subscription_change/2`,
       `pause_collection/3`, `resume_collection/2`;
     * `:subscription_list`: `list_subscriptions/2`, `search_subscriptions/2`;
+    * `:plan_price_update`: `update_plan_price/2`;
     * `:subscription_schedule`: `create_subscription_schedule/2`,
       `fetch_subscription_schedule/2`, `list_subscription_schedules/2`,
       `update_subscription_schedule/2`, `release_subscription_schedule/2`,
@@ -140,6 +141,7 @@ defmodule MishkaPay.Provider do
     :subscription_change,
     :subscription_list,
     :subscription_schedule,
+    :plan_price_update,
     :invoice,
     :invoice_item,
     :credit_note,
@@ -197,6 +199,8 @@ defmodule MishkaPay.Provider do
     * `:subscription_schedule`: plans a subscription's changes ahead in phases (a new price on a
       date, a trial, an end after some periods), made from a running subscription or new, and
       changes, releases or cancels the plan.
+    * `:plan_price_update`: changes the price of a plan its subscriptions follow, for every
+      subscription on it, from a later billing cycle (PayPal tells each subscriber first).
     * `:invoice`: makes one-off bills for a customer, and opens, sends, settles or ends them.
     * `:invoice_item`: keeps charges on their own (add, change, remove, list) that wait for a
       customer's next bill, or go on a draft one. Apart from `:invoice`: a provider may bill
@@ -264,6 +268,7 @@ defmodule MishkaPay.Provider do
           | :subscription_change
           | :subscription_list
           | :subscription_schedule
+          | :plan_price_update
           | :invoice
           | :invoice_item
           | :credit_note
@@ -541,6 +546,13 @@ defmodule MishkaPay.Provider do
   """
   @callback change_subscription(MishkaPay.Subscription.Change.t(), MishkaPay.Credentials.t()) ::
               {:ok, MishkaPay.Subscription.t()} | {:error, Splode.Error.t()}
+
+  @doc """
+  With `:plan_price_update`. Changes the price of plan `:plan_id` for every subscription on it,
+  from a later billing cycle as the provider rules, and answers the plan after.
+  """
+  @callback update_plan_price(MishkaPay.Plan.PriceUpdate.t(), MishkaPay.Credentials.t()) ::
+              {:ok, MishkaPay.Plan.t()} | {:error, Splode.Error.t()}
 
   @doc """
   With `:subscription_change`. The invoice the change would make, with its proration lines,
@@ -1226,6 +1238,7 @@ defmodule MishkaPay.Provider do
                       resume_collection: 2,
                       list_subscriptions: 2,
                       search_subscriptions: 2,
+                      update_plan_price: 2,
                       create_subscription_schedule: 2,
                       fetch_subscription_schedule: 2,
                       list_subscription_schedules: 2,
@@ -1378,6 +1391,7 @@ defmodule MishkaPay.Provider do
       resume_collection: 2
     ],
     subscription_list: [list_subscriptions: 2, search_subscriptions: 2],
+    plan_price_update: [update_plan_price: 2],
     subscription_schedule: [
       create_subscription_schedule: 2,
       fetch_subscription_schedule: 2,

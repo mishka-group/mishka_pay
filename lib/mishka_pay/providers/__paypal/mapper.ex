@@ -9,7 +9,7 @@ defmodule MishkaPay.Providers.PayPal.Mapper do
   back to Mishka Pay's structs. Pure: no request is made here.
   """
 
-  alias MishkaPay.{Checkout, Event, Invoice, Money, Payment, Price, Refund, Subscription}
+  alias MishkaPay.{Checkout, Event, Invoice, Money, Payment, Plan, Price, Refund, Subscription}
 
   @checkout_statuses %{
     "CREATED" => :open,
@@ -28,6 +28,8 @@ defmodule MishkaPay.Providers.PayPal.Mapper do
     "CANCELLED" => :canceled,
     "EXPIRED" => :canceled
   }
+
+  @plan_statuses %{"CREATED" => :created, "ACTIVE" => :active, "INACTIVE" => :inactive}
 
   @transaction_statuses %{
     "COMPLETED" => :paid,
@@ -415,6 +417,73 @@ defmodule MishkaPay.Providers.PayPal.Mapper do
     }
 
     [trial, Map.put(regular, "sequence", 2)]
+  end
+
+  @doc """
+  The body of `POST /v1/billing/plans/{id}/update-pricing-schemes`: the new fixed price of the
+  cycle at `sequence`.
+  """
+  @spec pricing_params(pos_integer(), Elixir.Money.t()) :: map()
+  def pricing_params(sequence, %Elixir.Money{amount: amount, currency: currency}) do
+    %{
+      "pricing_schemes" => [
+        %{
+          "billing_cycle_sequence" => sequence,
+          "pricing_scheme" => %{
+            "fixed_price" => %{
+              "currency_code" => to_string(currency),
+              "value" => value(amount, currency)
+            }
+          }
+        }
+      ]
+    }
+  end
+
+  @doc """
+  The billing cycle of a plan read from PayPal whose price a change sets: the one at `sequence`,
+  or the regular one when `sequence` is nil. Nil when it has no fixed price (a free trial).
+  """
+  @spec priced_cycle(map(), pos_integer() | nil) :: map() | nil
+  def priced_cycle(plan, nil), do: plan |> billing_cycles() |> cycle("REGULAR") |> priced()
+
+  def priced_cycle(plan, sequence),
+    do: plan |> billing_cycles() |> Enum.find(&(&1["sequence"] == sequence)) |> priced()
+
+  defp priced(%{"pricing_scheme" => %{"fixed_price" => %{"currency_code" => _code}}} = cycle),
+    do: cycle
+
+  defp priced(_free_or_none), do: nil
+
+  defp billing_cycles(%{"billing_cycles" => cycles}) when is_list(cycles), do: cycles
+  defp billing_cycles(_plan), do: []
+
+  @doc """
+  A plan read with `GET /v1/billing/plans/{id}` as a `MishkaPay.Plan`: its regular cycle's price,
+  place and period.
+  """
+  @spec plan(map()) :: {:ok, Plan.t()} | {:error, Splode.Error.t()}
+  def plan(plan) do
+    regular = plan |> billing_cycles() |> cycle("REGULAR") || %{}
+    scheme = regular["pricing_scheme"] || %{}
+    frequency = regular["frequency"] || %{}
+
+    %{
+      provider: "paypal",
+      id: plan["id"],
+      product_id: plan["product_id"],
+      name: plan["name"],
+      status: Map.get(@plan_statuses, plan["status"]),
+      amount: money_of(scheme["fixed_price"]),
+      billing_cycle_sequence: regular["sequence"],
+      interval: Map.get(@intervals, frequency["interval_unit"]),
+      interval_count: frequency["interval_count"],
+      price_updated_at: time(scheme["update_time"]),
+      created_at: time(plan["create_time"]),
+      updated_at: time(plan["update_time"])
+    }
+    |> Plan.builder()
+    |> MishkaPay.Errors.from_builder()
   end
 
   @doc """

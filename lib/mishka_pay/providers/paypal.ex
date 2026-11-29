@@ -34,13 +34,22 @@ defmodule MishkaPay.Providers.PayPal do
       often as the site's refund rule allows (`MishkaPay.ProviderKit`).
     * A checkout in `mode: :subscription` sells one recurring price: it makes a catalog product
       and a billing plan for it (the price every interval, after a free trial of `:trial_days`),
-      then the subscription, with idempotency keys from the price and the reference. The buyer
+      then the subscription, with idempotency keys from the price and the reference. The plan is
+      the checkout's own (its key names the reference), so a plan's new price
+      (`update_plan_price/2`) moves only the subscriber of that checkout. The buyer
       approves it on PayPal's page and comes back to the return URL with its id (`I-...`) in
       `subscription_id`; that id is also the checkout's id.
     * A subscription's bills are its transactions (`list_invoices/2` by `:subscription_id`), and
       its next bill is the plan's price on its next billing time. PayPal cancels a subscription at
       once (`at: :now`): a cancel at the period's end, taking one back, a customer's bills and one
       bill by id are refused.
+    * `update_plan_price/2` changes a plan's price for all its subscribers
+      (`POST /v1/billing/plans/{id}/update-pricing-schemes`): the plan is read first, so the new
+      price goes on its regular cycle (or the cycle named), in the plan's own currency, and a free
+      trial or another currency is refused before any write; the plan is read again and answered as
+      a `MishkaPay.Plan`. PayPal emails each subscriber of the plan, and a cycle that bills within
+      ten days of the change still bills the old price once; a plan PayPal does not let change
+      (an inactive one) is its `Errors.Rejected` with PayPal's issue as `:code`.
     * `raw_request/2` calls any path of PayPal's REST API with the site's OAuth token, a write's
       body as JSON and its reference (with the method and path) as `PayPal-Request-Id`, and
       answers PayPal's JSON as it is (`{}` for an empty answer). PayPal has no API version or
@@ -86,9 +95,9 @@ defmodule MishkaPay.Providers.PayPal do
   use MishkaPay.Provider,
     id: "paypal",
     label: "PayPal",
-    capabilities: [:checkout, :refund, :subscription, :webhook, :raw_request]
+    capabilities: [:checkout, :refund, :subscription, :plan_price_update, :webhook, :raw_request]
 
-  alias MishkaPay.{Checkout, Client, Errors, Messages, Page, Price, ProviderKit, Refund}
+  alias MishkaPay.{Checkout, Client, Errors, Messages, Page, Plan, Price, ProviderKit, Refund}
   alias MishkaPay.Helpers.TokenCache
   alias MishkaPay.Providers.PayPal.Mapper
 
@@ -115,7 +124,12 @@ defmodule MishkaPay.Providers.PayPal do
          plan_params = Mapper.plan_params(product["id"], price, checkout),
          {:ok, plan} <-
            request(:post, "/v1/billing/plans", plan_params, keys,
-             key: ProviderKit.idempotency_key("plan", checkout.tenant, plan_params)
+             key:
+               ProviderKit.idempotency_key(
+                 "plan",
+                 checkout.tenant,
+                 {checkout.reference, plan_params}
+               )
            ),
          {:ok, sub} <-
            request(
@@ -169,6 +183,65 @@ defmodule MishkaPay.Providers.PayPal do
       Mapper.subscription(sub)
     end
   end
+
+  # The plan is read first: the new price goes on its regular cycle (or the one named), in its own
+  # currency, and the key names the price it replaces, so a retry is one change and a later change
+  # back to the same amount is a new one.
+  @impl MishkaPay.Provider
+  def update_plan_price(%Plan.PriceUpdate{plan_id: plan_id} = update, keys) do
+    with :ok <- plan_id(plan_id),
+         :ok <- currencies([update], :plan_price_update),
+         {:ok, plan} <- read_plan(plan_id, keys),
+         {:ok, cycle} <- priced_cycle(plan, update),
+         {:ok, _no_content} <-
+           request(
+             :post,
+             "/v1/billing/plans/#{plan_id}/update-pricing-schemes",
+             Mapper.pricing_params(cycle["sequence"], update.amount),
+             keys,
+             key:
+               ProviderKit.idempotency_key(
+                 "plan-price",
+                 update.tenant,
+                 {plan_id, cycle["sequence"], update.amount, cycle["pricing_scheme"]["version"]}
+               )
+           ),
+         {:ok, changed} <- read_plan(plan_id, keys) do
+      Mapper.plan(changed)
+    end
+  end
+
+  defp read_plan(plan_id, keys) do
+    :get
+    |> request("/v1/billing/plans/#{plan_id}", %{}, keys)
+    |> unknown_id()
+  end
+
+  defp priced_cycle(plan, %Plan.PriceUpdate{billing_cycle_sequence: sequence, amount: amount}) do
+    case Mapper.priced_cycle(plan, sequence) do
+      nil ->
+        ProviderKit.invalid(
+          :billing_cycle_sequence,
+          Messages.text(:plan_cycle, sequence: sequence || "REGULAR")
+        )
+
+      cycle ->
+        same_currency(cycle, to_string(amount.currency))
+    end
+  end
+
+  defp same_currency(
+         %{"pricing_scheme" => %{"fixed_price" => %{"currency_code" => currency}}} = cycle,
+         currency
+       ),
+       do: {:ok, cycle}
+
+  defp same_currency(%{"pricing_scheme" => %{"fixed_price" => fixed}}, _other),
+    do:
+      ProviderKit.invalid(
+        :amount,
+        Messages.text(:plan_currency, currency: fixed["currency_code"])
+      )
 
   # PayPal ends a subscription at once: it has no cancel at the period's end to set or take back.
   # One the buyer never approved cannot be canceled (PayPal answers that it is not found); it ends
@@ -581,17 +654,14 @@ defmodule MishkaPay.Providers.PayPal do
   defp unsupported(operation),
     do: {:error, Errors.Unsupported.exception(provider: "paypal", operation: operation)}
 
-  # A PayPal Order id is letters and digits; anything else never reaches a path.
-  defp order_id(id, field) do
-    case is_binary(id) and Regex.match?(~r/\A[A-Z0-9]{6,40}\z/, id) do
-      true -> :ok
-      false -> ProviderKit.invalid(field, Messages.text(:paypal_id, field: field))
-    end
-  end
+  # A PayPal Order id is letters and digits, a subscription's `I-` and letters and digits, a
+  # plan's `P-` and letters and digits; anything else never reaches a path.
+  defp order_id(id, field), do: shaped(id, ~r/\A[A-Z0-9]{6,40}\z/, field)
+  defp subscription_id(id, field), do: shaped(id, ~r/\AI-[A-Z0-9]{6,40}\z/, field)
+  defp plan_id(id), do: shaped(id, ~r/\AP-[A-Z0-9]{6,40}\z/, :plan_id)
 
-  # A PayPal subscription id is `I-` and letters and digits; anything else never reaches a path.
-  defp subscription_id(id, field) do
-    case is_binary(id) and Regex.match?(~r/\AI-[A-Z0-9]{6,40}\z/, id) do
+  defp shaped(id, shape, field) do
+    case is_binary(id) and Regex.match?(shape, id) do
       true -> :ok
       false -> ProviderKit.invalid(field, Messages.text(:paypal_id, field: field))
     end

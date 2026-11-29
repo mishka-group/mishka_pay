@@ -108,6 +108,25 @@ change = %{provider: "stripe", tenant: site.id, subscription_id: sub.id,
   `:reference` makes it charge once. The provider needs `:invoice_item` (Stripe has it, PayPal
   not).
 
+## A plan's new price for its subscribers
+
+```elixir
+{:ok, %MishkaPay.Plan{amount: amount}} =
+  MishkaPay.update_plan_price(%{provider: "paypal", tenant: site.id, plan_id: plan_id,
+                                amount: %{amount: "15.00", currency: "USD"}})
+```
+
+- A provider whose subscriptions each follow a plan (PayPal) changes the plan's price for every
+  subscription on it: the provider needs `:plan_price_update`. Stripe never changes a price:
+  move each subscription to a new price with a schedule instead (below).
+- The plan id is a subscription's item `:id` (`P-...` at PayPal). The new amount is in the plan's
+  own currency; it goes on the plan's regular cycle (the one after a trial) unless
+  `billing_cycle_sequence:` (1 to 99) names another, and a free trial cycle is refused.
+- PayPal emails every subscriber of the plan, and a cycle that bills within ten days of the
+  change still bills the old price once: the first bill at the new price is the first one more
+  than ten days away. A plan PayPal does not let change (an inactive one) answers
+  `Errors.Rejected` with PayPal's issue as `:code`.
+
 ## Planning changes ahead: schedules
 
 A change on a set date, an intro price, a membership that stops after twelve months: a

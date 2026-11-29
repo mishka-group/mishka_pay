@@ -2,6 +2,7 @@
 
 ## 0.0.4
 
+- PayPal: `MishkaPay.update_plan_price/1` changes a billing plan's price for every subscription on it (`:plan_price_update`, answered as the `MishkaPay.Plan` after): on its regular cycle in its own currency, with each site's own keys; PayPal tells each subscriber and bills the new price from the first cycle more than ten days away. Other providers answer `Unsupported`. Each subscription checkout makes its own plan (its idempotency key names the checkout's reference), so a plan's new price moves only the subscriber of that checkout.
 - PayPal: a checkout line takes the seller's own tax as a percentage (`tax_percentage`, held in the amount with `tax_behavior: :inclusive`): a one-time Order sends it on each item with its `tax_total` and reads it back as the checkout's `amount_tax`, and a subscription's plan carries it. Stripe refuses it and keeps taking rates (`tax_rate_ids`).
 - PayPal: a reversed capture and a buyer's dispute make the payment `disputed`, so a shop takes the access back as for a Stripe chargeback; the dispute webhooks (`CUSTOMER.DISPUTE.*`) name the Order of the capture they hold.
 - PayPal: a webhook signed more than 300 seconds from now (`webhook_tolerance`), or naming a certificate off PayPal's own API hosts, is refused with 400 before PayPal is asked.

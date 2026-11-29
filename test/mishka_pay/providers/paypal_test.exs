@@ -775,6 +775,17 @@ defmodule MishkaPay.Providers.PayPalTest do
                MishkaPay.fetch_checkout("paypal", id, "site-a")
     end
 
+    test "each checkout makes its own plan, so a plan's new price moves only its subscriber" do
+      assert {:ok, _first} = MishkaPay.checkout(Map.put(@monthly, :mode, :subscription))
+      {headers, plan} = paypal_request("POST", "/v1/billing/plans")
+
+      assert headers["paypal-request-id"] ==
+               MishkaPay.ProviderKit.idempotency_key("plan", "site-a", {"sub-order-1", plan})
+
+      refute headers["paypal-request-id"] ==
+               MishkaPay.ProviderKit.idempotency_key("plan", "site-a", {"sub-order-2", plan})
+    end
+
     test "a plan's price with its own tax percentage gives the plan that tax" do
       [item] = @monthly.items
 
@@ -906,6 +917,156 @@ defmodule MishkaPay.Providers.PayPalTest do
         assert {:error, %Errors.Invalid{errors: [%{field: :subscription_id}]}} =
                  MishkaPay.fetch_subscription("paypal", id, "site-a")
       end
+    end
+  end
+
+  describe "a plan's new price" do
+    @pro %{
+      @checkout
+      | items: [%{name: "Pro", amount: %{amount: "9", currency: "USD"}, interval: :month}],
+        reference: "plan-order-1"
+    }
+
+    defp subscribed_plan(attrs \\ %{}) do
+      {:ok, %Checkout{id: id}} =
+        MishkaPay.checkout(Map.merge(@pro, Map.put(attrs, :mode, :subscription)))
+
+      {:ok, %Subscription{items: [%Price{id: "P-" <> _ = plan_id}]}} =
+        MishkaPay.fetch_subscription("paypal", id, "site-a")
+
+      {id, plan_id}
+    end
+
+    defp new_price(plan_id, attrs \\ %{}) do
+      Map.merge(
+        %{
+          provider: "paypal",
+          tenant: "site-a",
+          plan_id: plan_id,
+          amount: %{amount: "15", currency: "USD"}
+        },
+        attrs
+      )
+    end
+
+    test "goes on the plan's regular cycle after its trial, and the plan and its subscribers read it back" do
+      {id, plan_id} = subscribed_plan(%{trial_days: 7})
+
+      assert {:ok,
+              %MishkaPay.Plan{
+                id: ^plan_id,
+                status: :active,
+                amount: amount,
+                billing_cycle_sequence: 2,
+                interval: :month,
+                interval_count: 1,
+                price_updated_at: %DateTime{}
+              }} = MishkaPay.update_plan_price(new_price(plan_id))
+
+      assert amount == Money.new(:USD, "15.00")
+
+      path = "/v1/billing/plans/#{plan_id}/update-pricing-schemes"
+      {headers, body} = paypal_request("POST", path)
+      assert headers["paypal-request-id"] =~ "mishka_pay-plan-price-"
+
+      assert body == %{
+               "pricing_schemes" => [
+                 %{
+                   "billing_cycle_sequence" => 2,
+                   "pricing_scheme" => %{
+                     "fixed_price" => %{"currency_code" => "USD", "value" => "15.00"}
+                   }
+                 }
+               ]
+             }
+
+      assert {:ok, %Subscription{items: [%Price{id: ^plan_id, amount: read}]}} =
+               MishkaPay.fetch_subscription("paypal", id, "site-a")
+
+      assert read == Money.new(:USD, "15.00")
+    end
+
+    test "each change is its own request at PayPal, a change back to an earlier amount too" do
+      {_id, plan_id} = subscribed_plan()
+      path = "/v1/billing/plans/#{plan_id}/update-pricing-schemes"
+
+      assert {:ok, _plan} = MishkaPay.update_plan_price(new_price(plan_id))
+      {first, _body} = paypal_request("POST", path)
+
+      assert {:ok, _plan} =
+               MishkaPay.update_plan_price(
+                 new_price(plan_id, %{amount: %{amount: "9", currency: "USD"}})
+               )
+
+      {back, _body} = paypal_request("POST", path)
+
+      assert {:ok, _plan} = MishkaPay.update_plan_price(new_price(plan_id))
+      {again, _body} = paypal_request("POST", path)
+
+      assert first["paypal-request-id"] != back["paypal-request-id"]
+      assert first["paypal-request-id"] != again["paypal-request-id"]
+    end
+
+    test "a free trial, another currency, an id that is not a plan's and a cycle past 99 are refused before any write" do
+      {_id, plan_id} = subscribed_plan(%{trial_days: 7})
+
+      assert {:error, %Errors.Invalid{errors: [%{field: :billing_cycle_sequence}]}} =
+               MishkaPay.update_plan_price(new_price(plan_id, %{billing_cycle_sequence: 1}))
+
+      assert {:error, %Errors.Invalid{errors: [%{field: :amount, message: message}]}} =
+               MishkaPay.update_plan_price(
+                 new_price(plan_id, %{amount: %{amount: "15", currency: "EUR"}})
+               )
+
+      assert message =~ "USD"
+
+      for bad <- ["P-../../v1/x", "I-SUB0000000001", "P-"] do
+        assert {:error, %Errors.Invalid{errors: [%{field: :plan_id}]}} =
+                 MishkaPay.update_plan_price(new_price(bad))
+      end
+
+      assert {:error, %Errors.Invalid{errors: [%{field: :billing_cycle_sequence}]}} =
+               MishkaPay.update_plan_price(new_price(plan_id, %{billing_cycle_sequence: 100}))
+
+      assert {:error, %Errors.Unsupported{}} =
+               MishkaPay.update_plan_price(
+                 new_price(plan_id, %{amount: %{amount: "15", currency: "INR"}})
+               )
+
+      refute_received {:paypal, "POST", "/v1/billing/plans/" <> _, _headers, _body}
+    end
+
+    test "an inactive plan and one PayPal does not have are PayPal's own refusals" do
+      {_id, plan_id} = subscribed_plan()
+      PayPalStub.plan(plan_id, "INACTIVE")
+
+      assert {:error,
+              %Errors.Rejected{
+                provider: "paypal",
+                status: 422,
+                code: "PRICING_SCHEME_UPDATE_NOT_ALLOWED"
+              }} = MishkaPay.update_plan_price(new_price(plan_id))
+
+      assert {:error, %Errors.Rejected{status: 404, code: "resource_missing"}} =
+               MishkaPay.update_plan_price(new_price("P-NOSUCHPLAN0000"))
+    end
+
+    test "each site changes its plan with its own PayPal keys" do
+      MishkaPay.Test.put_keys("paypal", %{@keys | publishable_key: "client_b"}, "site-b")
+      TokenCache.drop({:paypal, "client_b", :test})
+      {_id, plan_id} = subscribed_plan()
+
+      assert {:ok, _plan} = MishkaPay.update_plan_price(new_price(plan_id, %{tenant: "site-b"}))
+
+      basic = "Basic " <> Base.encode64("client_b:secret_a")
+      assert_received {:paypal, "POST", "/v1/oauth2/token", %{"authorization" => ^basic}, _body}
+    end
+
+    test "another provider answers Unsupported" do
+      MishkaPay.Test.start_plugin!(MishkaPay.Support.Acme)
+
+      assert {:error, %Errors.Unsupported{provider: "acme", operation: :plan_price_update}} =
+               MishkaPay.update_plan_price(%{new_price("P-PLAN1") | provider: "acme"})
     end
   end
 

@@ -34,6 +34,8 @@ end
   - `:subscription_list`: `list_subscriptions/2` (`:customer_id`, `:price_id`, `:status`),
     `search_subscriptions/2` (`:status`, `:reference`, `:metadata`); leave it out when the
     provider has subscriptions but no list of them (PayPal);
+  - `:plan_price_update`: `update_plan_price/2` (a `MishkaPay.Plan.PriceUpdate`, answered as the
+    `MishkaPay.Plan` after); for a provider whose subscriptions follow a plan it can reprice;
   - `:subscription_schedule`: `create_subscription_schedule/2`, `fetch_subscription_schedule/2`,
     `list_subscription_schedules/2` (`:customer_id`, `:scheduled`), `update_subscription_schedule/2`,
     `release_subscription_schedule/2`, `cancel_subscription_schedule/3` (`:invoice_now`,
