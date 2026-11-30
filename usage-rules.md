@@ -120,6 +120,7 @@ Each tenant's webhook URL is `/pay/webhooks/<provider>/<tenant>`, for example
 | `MishkaPay.resume_subscription(provider, id, tenant)` | takes back a cancel set for the period's end |
 | `MishkaPay.change_subscription(attrs)`, `preview_subscription_change/1` | a new plan or quantity, with proration; the preview is the `%MishkaPay.Invoice{}` it would bill |
 | `MishkaPay.pause_collection(provider, id, tenant, behavior: ...)`, `resume_collection/3` | stops or starts charging without cancelling |
+| `MishkaPay.update_plan_price(%{provider:, tenant:, plan_id:, amount:, billing_cycle_sequence:})` (`MishkaPay.Plan.PriceUpdate`) | `%MishkaPay.Plan{}` after: a plan's new price for every subscription on it, from a later cycle; the provider needs `:plan_price_update` (PayPal) |
 | `MishkaPay.fetch_invoice(provider, invoice_id, tenant)` | `%MishkaPay.Invoice{}` with its `:lines` |
 | `MishkaPay.create_invoice(attrs)` (`MishkaPay.Invoice.Draft`) | a draft `%MishkaPay.Invoice{}` for a customer, with its items |
 | `MishkaPay.finalize_invoice/3`, `send_invoice/3`, `pay_invoice(p, id, tenant, out_of_band: true)`, `void_invoice/3`, `mark_invoice_uncollectible/3`, `delete_invoice/3` | open, email, settle or end a one-off bill |

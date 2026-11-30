@@ -105,6 +105,8 @@ defmodule MishkaPay.Messages do
           | :no_upcoming_invoice
           | :paypal_not_approved
           | :paypal_custom_id
+          | :plan_currency
+          | :plan_cycle
           | :refund_currency
           | :refund_left
           | :capture_over
@@ -134,6 +136,7 @@ defmodule MishkaPay.Messages do
           | :tax_percentage
           | :tax_rate_fixed
           | :tax_rates_line_only
+          | :tax_percentage_stripe
           | :tax_rates_automatic
           | :registration_state
           | :registration_scheme
@@ -669,6 +672,20 @@ defmodule MishkaPay.Messages do
         "PayPal keeps 127 characters for the reference and the owner together: use shorter ones"
       )
 
+  defp msgid(:plan_currency),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "The amount field must be in the plan's currency, %{currency}"
+      )
+
+  defp msgid(:plan_cycle),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "The plan has no priced billing cycle %{sequence}: a free trial has no price to change"
+      )
+
   defp msgid(:paypal_id),
     do: dgettext_noop("mishka_pay", "The %{field} field is not a PayPal id: letters and digits")
 
@@ -819,6 +836,13 @@ defmodule MishkaPay.Messages do
       dgettext_noop(
         "mishka_pay",
         "A tax rate's percentage and inclusive never change: make a new rate and archive this one"
+      )
+
+  defp msgid(:tax_percentage_stripe),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "Stripe takes a seller's own tax as tax rates (tax_rate_ids), not as a line's tax_percentage"
       )
 
   defp msgid(:tax_rates_line_only),

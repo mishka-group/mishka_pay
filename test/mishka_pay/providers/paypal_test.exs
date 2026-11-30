@@ -15,7 +15,7 @@ defmodule MishkaPay.Providers.PayPalTest do
   @keys %{
     publishable_key: "client_a",
     secret_key: "secret_a",
-    webhook_secret: "WH-1",
+    webhook_secret: "8FK42612TG051112F",
     mode: :test
   }
 
@@ -68,6 +68,85 @@ defmodule MishkaPay.Providers.PayPalTest do
                body["payment_source"]["paypal"]["experience_context"]
 
       assert body["payment_source"]["paypal"]["email_address"] == "buyer@shop.test"
+    end
+
+    test "the buyer's country the shop knows is where PayPal's page starts, and none is sent without it" do
+      known = %{@checkout | customer: %{email: "buyer@shop.test", address: %{country: "NL"}}}
+
+      assert {:ok, %Checkout{}} = MishkaPay.checkout(known)
+
+      {_headers, body} = paypal_request("POST", "/v2/checkout/orders")
+      assert body["payment_source"]["paypal"]["address"] == %{"country_code" => "NL"}
+
+      assert {:ok, %Checkout{}} = MishkaPay.checkout(%{@checkout | reference: "order-2"})
+
+      {_headers, plain} = paypal_request("POST", "/v2/checkout/orders")
+      refute Map.has_key?(plain["payment_source"]["paypal"], "address")
+    end
+
+    test "a line's own tax percentage goes on each item and the Order's tax_total, and reads back as its tax" do
+      added = %{name: "Ebook", amount: %{amount: "29", currency: "EUR"}, tax_percentage: "19"}
+
+      assert {:ok, %Checkout{id: id}} = MishkaPay.checkout(%{@checkout | items: [added]})
+
+      {_headers, body} = paypal_request("POST", "/v2/checkout/orders")
+
+      assert %{
+               "amount" => %{
+                 "value" => "34.51",
+                 "breakdown" => %{
+                   "item_total" => %{"value" => "29.00"},
+                   "tax_total" => %{"value" => "5.51"}
+                 }
+               },
+               "items" => [
+                 %{"unit_amount" => %{"value" => "29.00"}, "tax" => %{"value" => "5.51"}}
+               ]
+             } = hd(body["purchase_units"])
+
+      assert {:ok, %Checkout{amount_tax: tax, amount_total: total}} =
+               MishkaPay.fetch_checkout("paypal", id, "site-a")
+
+      assert tax == Money.new(:EUR, "5.51")
+      assert total == Money.new(:EUR, "34.51")
+    end
+
+    test "an inclusive line is split into its part before tax and the tax, and charges its amount" do
+      held =
+        %{
+          name: "Ebook",
+          amount: %{amount: "29", currency: "EUR"},
+          quantity: 2,
+          tax_percentage: "19",
+          tax_behavior: :inclusive
+        }
+
+      assert {:ok, _checkout} = MishkaPay.checkout(%{@checkout | items: [held]})
+
+      {_headers, body} = paypal_request("POST", "/v2/checkout/orders")
+
+      assert %{
+               "amount" => %{
+                 "value" => "58.00",
+                 "breakdown" => %{
+                   "item_total" => %{"value" => "48.74"},
+                   "tax_total" => %{"value" => "9.26"}
+                 }
+               },
+               "items" => [
+                 %{"unit_amount" => %{"value" => "24.37"}, "tax" => %{"value" => "4.63"}}
+               ]
+             } = hd(body["purchase_units"])
+    end
+
+    test "a line with no tax percentage sends no tax at all" do
+      assert {:ok, _checkout} = MishkaPay.checkout(@checkout)
+
+      {_headers, body} = paypal_request("POST", "/v2/checkout/orders")
+      unit = hd(body["purchase_units"])
+
+      refute Map.has_key?(unit["amount"]["breakdown"], "tax_total")
+      refute Map.has_key?(hd(unit["items"]), "tax")
     end
 
     test "gets the OAuth token once and keeps it for the next calls" do
@@ -481,6 +560,44 @@ defmodule MishkaPay.Providers.PayPalTest do
       end
     end
 
+    test "a reversed capture and a buyer's dispute read as disputed; one PayPal settled for the seller does not" do
+      captured = [captures: [%{"id" => "CAPTUREORDERV1", "status" => "COMPLETED"}]]
+      PayPalStub.order("ORDERV1", "COMPLETED", captured)
+
+      assert {:ok, %Payment{status: :paid, disputed: false}} =
+               MishkaPay.fetch_payment("paypal", "ORDERV1", "site-a")
+
+      assert_received {:paypal, "GET", "/v1/customer/disputes", _headers, _body}
+
+      PayPalStub.order("ORDERV1", "COMPLETED",
+        captures: [%{"id" => "CAPTUREORDERV1", "status" => "REVERSED"}]
+      )
+
+      assert {:ok, %Payment{disputed: true}} =
+               MishkaPay.fetch_payment("paypal", "ORDERV1", "site-a")
+
+      PayPalStub.order("ORDERV2", "COMPLETED",
+        captures: [%{"id" => "CAPTUREORDERV2", "status" => "COMPLETED"}]
+      )
+
+      PayPalStub.dispute("ORDERV2", "PP-D-1001", "WAITING_FOR_SELLER_RESPONSE")
+
+      assert {:ok, %Payment{status: :paid, disputed: true}} =
+               MishkaPay.fetch_payment("paypal", "ORDERV2", "site-a")
+
+      PayPalStub.dispute("ORDERV2", "PP-D-1001", "RESOLVED", outcome: "RESOLVED_BUYER_FAVOUR")
+
+      assert {:ok, %Payment{disputed: true}} =
+               MishkaPay.fetch_payment("paypal", "ORDERV2", "site-a")
+
+      PayPalStub.dispute("ORDERV2", "PP-D-1001", "RESOLVED", outcome: "RESOLVED_SELLER_FAVOUR")
+
+      assert {:ok, %Payment{disputed: false}} =
+               MishkaPay.fetch_payment("paypal", "ORDERV2", "site-a")
+
+      assert_received {:paypal, "GET", "/v1/customer/disputes/PP-D-1001", _headers, _body}
+    end
+
     test "a captured Order says what PayPal took; one not taken yet says nothing" do
       PayPalStub.order("ORDERC", "COMPLETED",
         captures: [
@@ -658,6 +775,30 @@ defmodule MishkaPay.Providers.PayPalTest do
                MishkaPay.fetch_checkout("paypal", id, "site-a")
     end
 
+    test "each checkout makes its own plan, so a plan's new price moves only its subscriber" do
+      assert {:ok, _first} = MishkaPay.checkout(Map.put(@monthly, :mode, :subscription))
+      {headers, plan} = paypal_request("POST", "/v1/billing/plans")
+
+      assert headers["paypal-request-id"] ==
+               MishkaPay.ProviderKit.idempotency_key("plan", "site-a", {"sub-order-1", plan})
+
+      refute headers["paypal-request-id"] ==
+               MishkaPay.ProviderKit.idempotency_key("plan", "site-a", {"sub-order-2", plan})
+    end
+
+    test "a plan's price with its own tax percentage gives the plan that tax" do
+      [item] = @monthly.items
+
+      taxed =
+        %{item | quantity: 1} |> Map.merge(%{tax_percentage: "19", tax_behavior: :inclusive})
+
+      assert {:ok, _checkout} =
+               MishkaPay.checkout(%{@monthly | items: [taxed]} |> Map.put(:mode, :subscription))
+
+      {_headers, plan} = paypal_request("POST", "/v1/billing/plans")
+      assert plan["taxes"] == %{"percentage" => "19", "inclusive" => true}
+    end
+
     test "back from PayPal, an approved subscription completes its checkout and reads as active" do
       {:ok, %Checkout{id: id}} = MishkaPay.checkout(Map.put(@monthly, :mode, :subscription))
 
@@ -739,6 +880,9 @@ defmodule MishkaPay.Providers.PayPalTest do
 
       assert %Invoice{id: "TX1", status: :paid, subscription_id: ^id} = first
       assert first.amount_paid == Money.new(:USD, "18.00")
+
+      assert {:ok, %Page{items: [%Invoice{id: "TX1"}]}} =
+               MishkaPay.list_invoices("paypal", "site-a", subscription_id: id, status: :paid)
     end
 
     test "it is canceled at once; a cancel at the period's end and a resume are refused" do
@@ -776,6 +920,154 @@ defmodule MishkaPay.Providers.PayPalTest do
     end
   end
 
+  describe "a plan's new price" do
+    @pro %{
+      @checkout
+      | items: [%{name: "Pro", amount: %{amount: "9", currency: "USD"}, interval: :month}],
+        reference: "plan-order-1"
+    }
+
+    defp subscribed_plan(attrs \\ %{}) do
+      {:ok, %Checkout{id: id}} =
+        MishkaPay.checkout(Map.merge(@pro, Map.put(attrs, :mode, :subscription)))
+
+      {:ok, %Subscription{items: [%Price{id: "P-" <> _ = plan_id}]}} =
+        MishkaPay.fetch_subscription("paypal", id, "site-a")
+
+      {id, plan_id}
+    end
+
+    defp new_price(plan_id, attrs \\ %{}) do
+      Map.merge(
+        %{
+          provider: "paypal",
+          tenant: "site-a",
+          plan_id: plan_id,
+          amount: %{amount: "15", currency: "USD"}
+        },
+        attrs
+      )
+    end
+
+    test "goes on the plan's regular cycle after its trial, and the plan and its subscribers read it back" do
+      {id, plan_id} = subscribed_plan(%{trial_days: 7})
+
+      assert {:ok,
+              %MishkaPay.Plan{
+                id: ^plan_id,
+                status: :active,
+                amount: amount,
+                billing_cycle_sequence: 2,
+                interval: :month,
+                interval_count: 1,
+                price_updated_at: %DateTime{}
+              }} = MishkaPay.update_plan_price(new_price(plan_id))
+
+      assert amount == Money.new(:USD, "15.00")
+
+      path = "/v1/billing/plans/#{plan_id}/update-pricing-schemes"
+      {headers, body} = paypal_request("POST", path)
+      assert headers["paypal-request-id"] =~ "mishka_pay-plan-price-"
+
+      assert body == %{
+               "pricing_schemes" => [
+                 %{
+                   "billing_cycle_sequence" => 2,
+                   "pricing_scheme" => %{
+                     "fixed_price" => %{"currency_code" => "USD", "value" => "15.00"}
+                   }
+                 }
+               ]
+             }
+
+      assert {:ok, %Subscription{items: [%Price{id: ^plan_id, amount: read}]}} =
+               MishkaPay.fetch_subscription("paypal", id, "site-a")
+
+      assert read == Money.new(:USD, "15.00")
+    end
+
+    test "each change is its own request at PayPal, a change back to an earlier amount too" do
+      {_id, plan_id} = subscribed_plan()
+      path = "/v1/billing/plans/#{plan_id}/update-pricing-schemes"
+
+      assert {:ok, _plan} = MishkaPay.update_plan_price(new_price(plan_id))
+      {first, _body} = paypal_request("POST", path)
+
+      assert {:ok, _plan} =
+               MishkaPay.update_plan_price(
+                 new_price(plan_id, %{amount: %{amount: "9", currency: "USD"}})
+               )
+
+      {back, _body} = paypal_request("POST", path)
+
+      assert {:ok, _plan} = MishkaPay.update_plan_price(new_price(plan_id))
+      {again, _body} = paypal_request("POST", path)
+
+      assert first["paypal-request-id"] != back["paypal-request-id"]
+      assert first["paypal-request-id"] != again["paypal-request-id"]
+    end
+
+    test "a free trial, another currency, an id that is not a plan's and a cycle past 99 are refused before any write" do
+      {_id, plan_id} = subscribed_plan(%{trial_days: 7})
+
+      assert {:error, %Errors.Invalid{errors: [%{field: :billing_cycle_sequence}]}} =
+               MishkaPay.update_plan_price(new_price(plan_id, %{billing_cycle_sequence: 1}))
+
+      assert {:error, %Errors.Invalid{errors: [%{field: :amount, message: message}]}} =
+               MishkaPay.update_plan_price(
+                 new_price(plan_id, %{amount: %{amount: "15", currency: "EUR"}})
+               )
+
+      assert message =~ "USD"
+
+      for bad <- ["P-../../v1/x", "I-SUB0000000001", "P-"] do
+        assert {:error, %Errors.Invalid{errors: [%{field: :plan_id}]}} =
+                 MishkaPay.update_plan_price(new_price(bad))
+      end
+
+      assert {:error, %Errors.Invalid{errors: [%{field: :billing_cycle_sequence}]}} =
+               MishkaPay.update_plan_price(new_price(plan_id, %{billing_cycle_sequence: 100}))
+
+      assert {:error, %Errors.Unsupported{}} =
+               MishkaPay.update_plan_price(
+                 new_price(plan_id, %{amount: %{amount: "15", currency: "INR"}})
+               )
+
+      refute_received {:paypal, "POST", "/v1/billing/plans/" <> _, _headers, _body}
+    end
+
+    test "an inactive plan's price changes too, as at PayPal; one PayPal does not have is its 404" do
+      {_id, plan_id} = subscribed_plan()
+      PayPalStub.plan(plan_id, "INACTIVE")
+
+      assert {:ok, %MishkaPay.Plan{status: :inactive, amount: amount}} =
+               MishkaPay.update_plan_price(new_price(plan_id))
+
+      assert amount == Money.new(:USD, "15.00")
+
+      assert {:error, %Errors.Rejected{status: 404, code: "resource_missing"}} =
+               MishkaPay.update_plan_price(new_price("P-NOSUCHPLAN0000"))
+    end
+
+    test "each site changes its plan with its own PayPal keys" do
+      MishkaPay.Test.put_keys("paypal", %{@keys | publishable_key: "client_b"}, "site-b")
+      TokenCache.drop({:paypal, "client_b", :test})
+      {_id, plan_id} = subscribed_plan()
+
+      assert {:ok, _plan} = MishkaPay.update_plan_price(new_price(plan_id, %{tenant: "site-b"}))
+
+      basic = "Basic " <> Base.encode64("client_b:secret_a")
+      assert_received {:paypal, "POST", "/v1/oauth2/token", %{"authorization" => ^basic}, _body}
+    end
+
+    test "another provider answers Unsupported" do
+      MishkaPay.Test.start_plugin!(MishkaPay.Support.Acme)
+
+      assert {:error, %Errors.Unsupported{provider: "acme", operation: :plan_price_update}} =
+               MishkaPay.update_plan_price(%{new_price("P-PLAN1") | provider: "acme"})
+    end
+  end
+
   describe "webhooks" do
     @event %{
       "id" => "WH-EVT-1",
@@ -788,14 +1080,72 @@ defmodule MishkaPay.Providers.PayPalTest do
       }
     }
 
-    defp headers(signature) do
+    defp headers(signature, opts \\ []) do
+      sent = DateTime.add(DateTime.utc_now(), Keyword.get(opts, :age, 0), :second)
+
       [
         {"paypal-auth-algo", "SHA256withRSA"},
-        {"paypal-cert-url", "https://api.sandbox.paypal.com/v1/notifications/certs/CERT"},
+        {"paypal-cert-url",
+         Keyword.get(opts, :cert, "https://api.sandbox.paypal.com/v1/notifications/certs/CERT")},
         {"paypal-transmission-id", "T1"},
         {"paypal-transmission-sig", signature},
-        {"paypal-transmission-time", "2026-11-16T10:00:00Z"}
+        {"paypal-transmission-time", DateTime.to_iso8601(sent)}
       ]
+    end
+
+    test "a message sent too long ago, or naming a certificate off PayPal's hosts, is refused before PayPal is asked" do
+      {:ok, keys} = MishkaPay.Credentials.fetch("paypal", "site-a")
+      payload = JSON.encode!(@event)
+
+      assert {:error, %Errors.BadSignature{reason: :too_old}} =
+               PayPal.verify_webhook(payload, headers("good", age: -301), keys)
+
+      assert {:error, %Errors.BadSignature{reason: :too_old}} =
+               PayPal.verify_webhook(payload, headers("good", age: 301), keys)
+
+      for cert <- [
+            "https://evil.example/v1/notifications/certs/CERT",
+            "http://api.paypal.com/v1/notifications/certs/CERT",
+            "https://api.paypal.com.evil.example/certs/CERT",
+            "https://user@api.paypal.com/certs/CERT",
+            "https://api.paypal.com:8443/certs/CERT"
+          ] do
+        assert {:error, %Errors.BadSignature{reason: :certificate}} =
+                 PayPal.verify_webhook(payload, headers("good", cert: cert), keys)
+      end
+
+      refute_received {:paypal, _method, _path, _headers, _body}
+
+      assert {:ok, %Event{id: "WH-EVT-1"}} =
+               PayPal.verify_webhook(
+                 payload,
+                 headers("good", age: -200, cert: "https://api.paypal.com/v1/certs/CERT"),
+                 keys
+               )
+    end
+
+    test "a buyer's dispute names the Order of the capture it holds" do
+      {:ok, keys} = MishkaPay.Credentials.fetch("paypal", "site-a")
+      PayPalStub.order("ORDERD1", "COMPLETED", captures: [%{"id" => "CAPTUREORDERD1"}])
+
+      for type <- ~w(CUSTOMER.DISPUTE.CREATED CUSTOMER.DISPUTE.UPDATED CUSTOMER.DISPUTE.RESOLVED) do
+        event = %{
+          @event
+          | "event_type" => type,
+            "resource_type" => "dispute",
+            "resource" => %{
+              "dispute_id" => "PP-D-12345",
+              "disputed_transactions" => [%{"seller_transaction_id" => "CAPTUREORDERD1"}]
+            }
+        }
+
+        assert {:ok, %Event{payment_id: "ORDERD1", object_id: "PP-D-12345", dispute_id: nil}} =
+                 PayPal.verify_webhook(JSON.encode!(event), headers("good"), keys)
+
+        assert_received {:paypal, "GET", "/v2/payments/captures/CAPTUREORDERD1", _headers, _body}
+      end
+
+      assert "CUSTOMER.DISPUTE.CREATED" in PayPal.handled_events()
     end
 
     test "PayPal checks the message, and the event names its Order" do
@@ -811,7 +1161,7 @@ defmodule MishkaPay.Providers.PayPalTest do
                PayPal.verify_webhook(JSON.encode!(@event), headers("good"), keys)
 
       {_headers, body} = paypal_request("POST", "/v1/notifications/verify-webhook-signature")
-      assert body["webhook_id"] == "WH-1"
+      assert body["webhook_id"] == "8FK42612TG051112F"
       assert body["webhook_event"]["id"] == "WH-EVT-1"
     end
 
@@ -826,7 +1176,9 @@ defmodule MishkaPay.Providers.PayPalTest do
 
       assert_received {:paypal_raw, "/v1/notifications/verify-webhook-signature", sent}
       assert String.ends_with?(sent, ~s("webhook_event":) <> payload <> "}")
-      assert %{"webhook_id" => "WH-1", "transmission_sig" => "good"} = JSON.decode!(sent)
+
+      assert %{"webhook_id" => "8FK42612TG051112F", "transmission_sig" => "good"} =
+               JSON.decode!(sent)
     end
 
     test "a message PayPal does not confirm, one without its headers, and a site without a webhook id are refused" do
@@ -949,8 +1301,10 @@ defmodule MishkaPay.Providers.PayPalTest do
       assert {:ok, %{endpoint: nil, missing: missing}} = WebhookEndpoint.check("site-a", url)
       assert missing == PayPal.handled_events()
 
-      assert {:ok, %WebhookEndpoint{id: "WH-" <> _ = id, url: ^url, enabled_events: events}} =
+      assert {:ok, %WebhookEndpoint{id: id, url: ^url, enabled_events: events}} =
                WebhookEndpoint.ensure("site-a", url)
+
+      assert id =~ ~r/\A[A-Z0-9]{17}\z/
 
       assert events == PayPal.handled_events()
       {headers, _body} = paypal_request("POST", "/v1/notifications/webhooks")
@@ -986,6 +1340,10 @@ defmodule MishkaPay.Providers.PayPalTest do
       assert patch["op"] == "replace" and patch["path"] == "/event_types"
 
       assert :ok = WebhookEndpoint.delete("site-a", id)
+
+      assert {:error, %Errors.Rejected{status: 404}} =
+               WebhookEndpoint.delete("site-a", "WH-1AB2C3D4")
+
       assert {:ok, %{endpoint: nil}} = WebhookEndpoint.check("site-a", url)
 
       assert [webhook_endpoint: :ok] =
@@ -995,7 +1353,8 @@ defmodule MishkaPay.Providers.PayPalTest do
 
       for {call, field} <- [
             {fn -> WebhookEndpoint.ensure("site-a", "http://shop.test/x") end, :url},
-            {fn -> WebhookEndpoint.delete("site-a", "WH-1/../x") end, :id}
+            {fn -> WebhookEndpoint.delete("site-a", "8FK42612TG051112F/../x") end, :id},
+            {fn -> WebhookEndpoint.delete("site-a", "8fk42612tg051112f") end, :id}
           ] do
         assert {:error, %Errors.Invalid{errors: [%{field: ^field}]}} = call.()
       end

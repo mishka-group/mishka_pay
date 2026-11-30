@@ -58,7 +58,8 @@ defmodule MishkaPay do
       `:subscription_unpause`, `:subscription_list`, `:subscription_search`, `:invoices`,
       `:invoice`, `:invoice_upcoming`, and their schedules: `:subscription_schedule_create`,
       `:subscription_schedule`, `:subscription_schedule_list`, `:subscription_schedule_update`,
-      `:subscription_schedule_release`, `:subscription_schedule_cancel`;
+      `:subscription_schedule_release`, `:subscription_schedule_cancel`, and a plan's new price:
+      `:plan_price_update`;
     * one-off bills: `:invoice_create`, `:invoice_finalize`, `:invoice_send`, `:invoice_pay`,
       `:invoice_void`, `:invoice_uncollectible`, `:invoice_delete`, and charges kept for a bill:
       `:invoice_item_create`, `:invoice_item_update`, `:invoice_item_delete`,
@@ -2351,12 +2352,22 @@ defmodule MishkaPay do
 
   @doc """
   One page of invoices at `provider`, newest first (`MishkaPay.Page`): `subscription_id:` one
-  subscription's, or `customer_id:` one customer's, plus `limit:` and `after:`.
+  subscription's, or `customer_id:` one customer's, `status:` only those in one status (`:draft`,
+  `:open`, `:paid`, `:uncollectible` or `:void`, as `MishkaPay.Invoice`), plus `limit:` and
+  `after:`. `list_invoices(provider, tenant, subscription_id: id, status: :paid, limit: 1)` is a
+  subscription's latest paid bill, with the payment that paid it (`payment_id`).
   """
   @spec list_invoices(String.t(), term(), keyword()) ::
           {:ok, Page.t()} | {:error, Splode.Error.t()}
   def list_invoices(provider, tenant \\ nil, opts \\ []) when is_binary(provider) do
-    subscription(:invoices, provider, tenant, & &1.list_invoices(limited(opts), &2))
+    case Keyword.get(opts, :status) do
+      status when status in [nil, :draft, :open, :paid, :uncollectible, :void] ->
+        subscription(:invoices, provider, tenant, & &1.list_invoices(limited(opts), &2))
+
+      other ->
+        raise ArgumentError,
+              "list_invoices status: must be :draft, :open, :paid, :uncollectible or :void, got #{inspect(other)}"
+    end
   end
 
   @doc "Reads invoice `invoice_id` from `provider`, with its lines, bill page and PDF."
@@ -2376,6 +2387,30 @@ defmodule MishkaPay do
           {:ok, MishkaPay.Subscription.t()} | {:error, Splode.Error.t()}
   def change_subscription(attrs) when is_map(attrs) do
     changed(:subscription_change, attrs, :change_subscription)
+  end
+
+  @doc """
+  Changes the price of a provider's plan for every subscription on it (see
+  `MishkaPay.Plan.PriceUpdate`): `:plan_id`, the new `:amount` of one period in the plan's
+  currency and, optionally, the `:billing_cycle_sequence` it is for (left out, the plan's regular
+  cycle). Answers the `MishkaPay.Plan` after. The provider needs `:plan_price_update`.
+
+      MishkaPay.update_plan_price(%{provider: "paypal", tenant: site_id, plan_id: plan_id,
+                                    amount: %{amount: "15.00", currency: "USD"}})
+
+  At PayPal the plan's subscribers pay the new price from a later cycle: PayPal emails each one,
+  and a cycle that bills within ten days of the change still bills the old price once.
+  """
+  @spec update_plan_price(map()) :: {:ok, MishkaPay.Plan.t()} | {:error, Splode.Error.t()}
+  def update_plan_price(attrs) when is_map(attrs) do
+    made(
+      :plan_price_update,
+      :plan_price_update,
+      attrs,
+      MishkaPay.Plan.PriceUpdate,
+      [:provider, :plan_id, :amount],
+      :update_plan_price
+    )
   end
 
   @doc """

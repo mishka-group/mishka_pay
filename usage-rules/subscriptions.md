@@ -71,7 +71,8 @@ MishkaPay.search_subscriptions("stripe", site.id, status: :active, metadata: %{"
   end. A subscription already canceled cannot be resumed: a new checkout starts a new one.
 - `MishkaPay.list_invoices(provider, tenant, subscription_id: id)` lists its bills page by page,
   newest first (`customer_id:` lists a customer's), with `:hosted_url` and `:pdf_url` for the
-  buyer. An `:open` invoice is not paid yet.
+  buyer. An `:open` invoice is not paid yet. `status: :paid, limit: 1` is its latest paid bill,
+  and `payment_id` names the payment that paid it: sync that one as the subscription's payment.
 
 ## Changing a running subscription
 
@@ -106,6 +107,25 @@ change = %{provider: "stripe", tenant: site.id, subscription_id: sub.id,
   waits, and `delete_invoice_item/3` takes one back before that bill is finalized. Its
   `:reference` makes it charge once. The provider needs `:invoice_item` (Stripe has it, PayPal
   not).
+
+## A plan's new price for its subscribers
+
+```elixir
+{:ok, %MishkaPay.Plan{amount: amount}} =
+  MishkaPay.update_plan_price(%{provider: "paypal", tenant: site.id, plan_id: plan_id,
+                                amount: %{amount: "15.00", currency: "USD"}})
+```
+
+- A provider whose subscriptions each follow a plan (PayPal) changes the plan's price for every
+  subscription on it: the provider needs `:plan_price_update`. Stripe never changes a price:
+  move each subscription to a new price with a schedule instead (below).
+- The plan id is a subscription's item `:id` (`P-...` at PayPal). The new amount is in the plan's
+  own currency; it goes on the plan's regular cycle (the one after a trial) unless
+  `billing_cycle_sequence:` (1 to 99) names another, and a free trial cycle is refused.
+- PayPal emails every subscriber of the plan, and a cycle that bills within ten days of the
+  change still bills the old price once: the first bill at the new price is the first one more
+  than ten days away. PayPal changes an inactive plan's price too; what it refuses answers
+  `Errors.Rejected` with PayPal's issue as `:code`.
 
 ## Planning changes ahead: schedules
 

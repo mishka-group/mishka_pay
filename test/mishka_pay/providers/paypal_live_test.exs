@@ -10,13 +10,13 @@ defmodule MishkaPay.Providers.PayPalLiveTest do
       PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=... mix test --only paypal_live
 
   A sandbox Order cannot be approved without a buyer in a browser, so these check what a server
-  does alone: the token, creating an Order or a subscription with its plan, reading them back, and
-  PayPal's own refusals.
+  does alone: the token, creating an Order or a subscription with its plan, reading them back, a
+  plan's new price, and PayPal's own refusals.
   """
 
   use ExUnit.Case, async: false
 
-  alias MishkaPay.{Checkout, Errors, Page, Payment, Price, Subscription}
+  alias MishkaPay.{Checkout, Errors, Page, Payment, Plan, Price, Subscription}
   alias MishkaPay.Providers.PayPal
   alias MishkaPay.Providers.PayPal.WebhookEndpoint
 
@@ -113,8 +113,10 @@ defmodule MishkaPay.Providers.PayPalLiveTest do
 
     url = "https://shop.test/pay/webhooks/paypal/live-#{run}"
 
-    assert {:ok, %WebhookEndpoint{id: "WH-" <> _ = webhook, enabled_events: events}} =
+    assert {:ok, %WebhookEndpoint{id: webhook, enabled_events: events}} =
              WebhookEndpoint.ensure(nil, url)
+
+    assert webhook =~ ~r/\A[A-Z0-9]{10,40}\z/
 
     try do
       assert Enum.sort(events) == Enum.sort(PayPal.handled_events())
@@ -122,6 +124,53 @@ defmodule MishkaPay.Providers.PayPalLiveTest do
     after
       assert :ok = WebhookEndpoint.delete(nil, webhook)
     end
+  end
+
+  test "a plan's new price goes on its regular cycle after the trial, an inactive plan's too" do
+    {:ok, %Checkout{id: id}} =
+      MishkaPay.checkout(%{
+        provider: "paypal",
+        mode: :subscription,
+        trial_days: 7,
+        items: [%{name: "Mishka Pro", amount: %{amount: "9", currency: "USD"}, interval: :month}],
+        success_url: "https://shop.test/thanks",
+        cancel_url: "https://shop.test/cart",
+        reference: "live-plan-#{run_id()}"
+      })
+
+    {:ok, %Subscription{items: [%Price{id: "P-" <> _ = plan_id}]}} =
+      MishkaPay.fetch_subscription("paypal", id)
+
+    new_price = %{provider: "paypal", plan_id: plan_id, amount: %{amount: "12", currency: "USD"}}
+
+    assert {:ok, %Plan{id: ^plan_id, status: :active, billing_cycle_sequence: 2, amount: amount}} =
+             MishkaPay.update_plan_price(new_price)
+
+    assert amount == Money.new(:USD, "12.00")
+
+    assert {:ok, %Subscription{items: [%Price{id: ^plan_id, amount: read}]}} =
+             MishkaPay.fetch_subscription("paypal", id)
+
+    assert read == Money.new(:USD, "12.00")
+
+    assert {:error, %Errors.Invalid{errors: [%{field: :amount}]}} =
+             MishkaPay.update_plan_price(%{new_price | amount: %{amount: "12", currency: "EUR"}})
+
+    assert {:ok, _no_content} =
+             MishkaPay.request(%{
+               provider: "paypal",
+               method: :post,
+               path: "/v1/billing/plans/#{plan_id}/deactivate",
+               reference: "deactivate-#{plan_id}"
+             })
+
+    assert {:ok, %Plan{status: :inactive, amount: changed}} =
+             MishkaPay.update_plan_price(%{new_price | amount: %{amount: "13", currency: "USD"}})
+
+    assert changed == Money.new(:USD, "13.00")
+
+    assert {:error, %Errors.Rejected{code: "resource_missing"}} =
+             MishkaPay.update_plan_price(%{new_price | plan_id: "P-0000000000000000000000AA"})
   end
 
   test "an Order that does not exist is PayPal's own rejection" do

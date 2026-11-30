@@ -9,7 +9,7 @@ defmodule MishkaPay.Providers.PayPal.WebhookEndpoint do
   of `MishkaPay.Providers.Stripe.WebhookEndpoint`:
 
       {:ok, %{id: webhook_id}} = WebhookEndpoint.ensure("site-42", "https://shop.test/pay/webhooks/paypal/site-42")
-      # keep webhook_id (WH-...) as the site's `webhook_secret`: PayPal checks each message with it
+      # keep webhook_id (such as 8FK42612TG051112F) as the site's `webhook_secret`: PayPal checks each message with it
 
       {:ok, %{endpoint: endpoint, missing: []}} = WebhookEndpoint.check("site-42", url)
 
@@ -59,7 +59,10 @@ defmodule MishkaPay.Providers.PayPal.WebhookEndpoint do
     end
   end
 
-  @doc "Deletes webhook `id` (`WH-...`): PayPal stops sending to it."
+  @doc """
+  Deletes webhook `id`, the id PayPal gave the webhook (capital letters and digits, such as
+  `8FK42612TG051112F`; a `WH-...` id kept from before is taken too): PayPal stops sending to it.
+  """
   @spec delete(term(), String.t()) :: :ok | {:error, Splode.Error.t()}
   def delete(tenant, id) when is_binary(id) do
     with :ok <- webhook_id(id),
@@ -141,7 +144,7 @@ defmodule MishkaPay.Providers.PayPal.WebhookEndpoint do
   end
 
   defp webhook_id(id) do
-    case Regex.match?(~r/\AWH-[A-Z0-9-]{6,60}\z/, id) do
+    case Regex.match?(~r/\A(?:[A-Z0-9]{10,40}|WH-[A-Z0-9-]{6,60})\z/, id) do
       true -> :ok
       false -> MishkaPay.ProviderKit.invalid(:id, MishkaPay.Messages.text(:paypal_id, field: :id))
     end

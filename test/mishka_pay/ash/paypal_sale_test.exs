@@ -27,7 +27,12 @@ defmodule MishkaPay.Ash.PayPalSaleTest do
 
     MishkaPay.Test.put_keys(
       "paypal",
-      %{publishable_key: "client_s", secret_key: "secret_s", webhook_secret: "WH-1", mode: :test},
+      %{
+        publishable_key: "client_s",
+        secret_key: "secret_s",
+        webhook_secret: "8FK42612TG051112F",
+        mode: :test
+      },
       "site-a"
     )
 
@@ -47,7 +52,7 @@ defmodule MishkaPay.Ash.PayPalSaleTest do
     )
     |> put_req_header("paypal-transmission-id", "T1")
     |> put_req_header("paypal-transmission-sig", "good")
-    |> put_req_header("paypal-transmission-time", "2026-11-20T10:00:00Z")
+    |> put_req_header("paypal-transmission-time", DateTime.to_iso8601(DateTime.utc_now()))
     |> Webhook.call(Webhook.init(at: "/pay/webhooks"))
   end
 
