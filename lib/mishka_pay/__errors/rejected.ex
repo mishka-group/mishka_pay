@@ -11,7 +11,7 @@ defmodule MishkaPay.Errors.Rejected do
     * `:status`: the HTTP status it answered.
     * `:code`: its own short code, such as `"resource_missing"`, when it gave one;
       `"idempotency_error"` when a reference was reused with other details, `"already_exists"`
-      when a code or id is taken.
+      when a code or id is taken (Stripe's own `resource_already_exists` too).
     * `:param`: the field it refused, when it named one: under Mishka Pay's own name when it has
       one (`"trial_days"`, `"quantity_min"`), as the provider said it otherwise.
       `code: "managed_payments_invoice"` is an invoice turned off where the provider, as merchant of

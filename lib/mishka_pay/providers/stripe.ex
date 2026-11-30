@@ -3663,6 +3663,10 @@ defmodule MishkaPay.Providers.Stripe do
 
   defp code_of(%{"code" => "not_found"}), do: "resource_missing"
 
+  # A code or id already taken: Stripe names it `resource_already_exists` on some objects and
+  # gives others only its words (below); both are the one `already_exists`.
+  defp code_of(%{"code" => "resource_already_exists"}), do: "already_exists"
+
   defp code_of(%{"code" => "invalid_fields", "message" => message}) when is_binary(message),
     do: worded(message)
 

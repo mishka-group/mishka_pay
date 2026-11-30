@@ -1440,6 +1440,30 @@ defmodule MishkaPay.Providers.StripeTest do
       assert Exception.message(missing) == "Stripe has nothing with the id given"
     end
 
+    test "Stripe's resource_already_exists is the one already_exists, with the field it names" do
+      MishkaPay.Test.stub_http(fn conn ->
+        conn
+        |> Plug.Conn.put_status(400)
+        |> Req.Test.json(%{
+          "error" => %{
+            "type" => "invalid_request_error",
+            "code" => "resource_already_exists",
+            "param" => "code",
+            "message" => "A promotion code with this code already exists."
+          }
+        })
+      end)
+
+      assert {:error, %Errors.Rejected{code: "already_exists", param: "code"} = taken} =
+               MishkaPay.create_promotion_code(%{
+                 provider: "stripe",
+                 coupon_id: "C1",
+                 code: "LAUNCH20"
+               })
+
+      assert MishkaPay.Ash.message(taken) == "Stripe already has one with that code or id"
+    end
+
     test "a link Stripe refuses for a missing tax code or a one-time-only choice says which, plainly" do
       answers = %{
         "tax" =>
