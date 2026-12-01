@@ -10,6 +10,10 @@ if Code.ensure_loaded?(Ash) do
     of each action, the listener that keeps it current and, for the inbox, its AshOban trigger.
     `MishkaPay.Ash.Resource.ApplyKind` adds them to a host's resource with `Ash.Resource.Builder`,
     skipping whatever the host defines itself.
+
+    The card's brand and last four digits, a customer's phone and saved payment method are marked
+    `sensitive?`, so they stay out of logs and inspected structs and a host's audit log can leave
+    them out (an `AshEvents` log blanks a sensitive input).
     """
 
     require Ash.Expr
@@ -183,8 +187,8 @@ if Code.ensure_loaded?(Ash) do
         {:customer_id, :string, public()},
         {:customer_email, :string, public()},
         {:customer_name, :string, public()},
-        {:card_brand, :string, public()},
-        {:card_last4, :string, public()},
+        {:card_brand, :string, public(sensitive?: true)},
+        {:card_last4, :string, public(sensitive?: true)},
         {:charge_id, :string, public()},
         {:balance_transaction_id, :string, public()},
         {:failure_code, :string, public()},
@@ -216,8 +220,8 @@ if Code.ensure_loaded?(Ash) do
         {:customer_id, :string, public()},
         {:customer_email, :string, public()},
         {:customer_name, :string, public()},
-        {:card_brand, :string, public()},
-        {:card_last4, :string, public()},
+        {:card_brand, :string, public(sensitive?: true)},
+        {:card_last4, :string, public(sensitive?: true)},
         {:card_exp_month, :integer, public()},
         {:card_exp_year, :integer, public()},
         {:reference, :string, public()}
@@ -228,10 +232,10 @@ if Code.ensure_loaded?(Ash) do
       object([
         {:email, :string, public()},
         {:name, :string, public()},
-        {:phone, :string, public()},
+        {:phone, :string, public(sensitive?: true)},
         {:reference, :string, public()},
         {:metadata, :map, required(default: %{})},
-        {:default_payment_method, :string, public()},
+        {:default_payment_method, :string, public(sensitive?: true)},
         {:deleted_at, :utc_datetime_usec, public()}
       ])
     end
@@ -563,7 +567,7 @@ if Code.ensure_loaded?(Ash) do
              argument(:api, :atom, constraints: [one_of: [:v2, :v1]]),
              argument(:email, :string),
              argument(:name, :string),
-             argument(:phone, :string),
+             argument(:phone, :string, sensitive?: true),
              argument(:reference, :string),
              argument(:metadata, :map)
            ],
@@ -576,7 +580,7 @@ if Code.ensure_loaded?(Ash) do
           [
             argument(:email, :string),
             argument(:name, :string),
-            argument(:phone, :string),
+            argument(:phone, :string, sensitive?: true),
             argument(:metadata, :map)
           ],
           accept: []
