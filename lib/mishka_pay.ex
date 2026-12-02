@@ -966,6 +966,11 @@ defmodule MishkaPay do
   One page of promotion codes at `provider`, newest first (`MishkaPay.Page`): `code:` the code a
   buyer typed, `coupon_id:` only those of one coupon, `active:` only those that can (or cannot)
   be used now, plus `limit:` and `after:`.
+
+  Stripe matches `code:` without case, and a code is unique among the account's active codes only:
+  after `create_promotion_code/1` is refused with `code: "already_exists"`, `code: code, active:
+  true` lists the code that holds it (its `metadata`, `created_at` and `times_redeemed` say whose
+  it is and how much it was used).
   """
   @spec list_promotion_codes(String.t(), term(), keyword()) ::
           {:ok, Page.t()} | {:error, Splode.Error.t()}

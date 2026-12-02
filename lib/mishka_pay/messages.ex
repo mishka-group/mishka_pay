@@ -177,11 +177,35 @@ defmodule MishkaPay.Messages do
           | :unsupported
 
   @doc """
-  Returns the Gettext backend in use: the `:gettext_backend` of the `:mishka_pay` application
-  config, or `MishkaPay.Gettext`.
+  Returns the Gettext backend in use, picked by `backend_for/2`: the `:gettext_backend` of the
+  `:mishka_pay` application config; else, inside Mishka CMS, `MishkaCmsCore.Gettext` once the site
+  names its catalog with `config :mishka_cms_core, :gettext_backend`; else `MishkaPay.Gettext`.
   """
   @spec gettext_backend() :: module()
-  def gettext_backend, do: Application.get_env(:mishka_pay, :gettext_backend, MishkaPay.Gettext)
+  def gettext_backend do
+    backend_for(
+      Application.get_env(:mishka_pay, :gettext_backend),
+      Application.get_env(:mishka_cms_core, :gettext_backend)
+    )
+  end
+
+  @doc """
+  Picks the backend from this library's own `:gettext_backend` and the site catalog Mishka CMS
+  names, so a Mishka CMS site configures nothing for it.
+
+      iex> MishkaPay.Messages.backend_for(MyApp.Gettext, MySite.Gettext)
+      MyApp.Gettext
+
+      iex> MishkaPay.Messages.backend_for(nil, MySite.Gettext)
+      MishkaCmsCore.Gettext
+
+      iex> MishkaPay.Messages.backend_for(nil, nil)
+      MishkaPay.Gettext
+  """
+  @spec backend_for(module() | nil, module() | nil) :: module()
+  def backend_for(nil, nil), do: MishkaPay.Gettext
+  def backend_for(nil, _site), do: MishkaCmsCore.Gettext
+  def backend_for(own, _site), do: own
 
   @doc """
   Returns message `key` in the caller's locale, with `bindings` put in its `%{name}` places.
