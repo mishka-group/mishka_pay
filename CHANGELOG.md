@@ -2,6 +2,7 @@
 
 ## 0.0.4
 
+- Inside Mishka CMS, Mishka Pay needs no Gettext config: with no `:gettext_backend` of its own it translates through `MishkaCmsCore.Gettext` once the site names its catalog with `config :mishka_cms_core, :gettext_backend`, and through `MishkaPay.Gettext` otherwise (`MishkaPay.Messages.backend_for/2`). Its own `:gettext_backend` still wins
 - Stripe: a code or id already taken is `Errors.Rejected` with `code: "already_exists"` whether Stripe says `resource_already_exists` or only its words, with the field it names as `param`; `list_promotion_codes/3` documents that `code:` matches without case and that a code is unique among the active ones only.
 - PayPal: a webhook's id is taken in the shape PayPal gives it (capital letters and digits, such as `8FK42612TG051112F`; a `WH-...` id kept from before still works), so `WebhookEndpoint.delete/2` no longer refuses a real webhook. `WH-...` is the shape of PayPal's event ids, and the stand-in now makes webhook ids as PayPal does.
 - PayPal: `MishkaPay.update_plan_price/1` changes a billing plan's price for every subscription on it (`:plan_price_update`, answered as the `MishkaPay.Plan` after): on its regular cycle in its own currency, with each site's own keys; PayPal tells each subscriber and bills the new price from the first cycle more than ten days away. Other providers answer `Unsupported`. Each subscription checkout makes its own plan (its idempotency key names the checkout's reference), so a plan's new price moves only the subscriber of that checkout.
