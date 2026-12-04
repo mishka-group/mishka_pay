@@ -5,7 +5,7 @@
 defmodule MishkaPay.MixProject do
   use Mix.Project
 
-  @version "0.0.3"
+  @version "0.0.4"
   @source_url "https://github.com/mishka-group/mishka_pay"
 
   def project do
@@ -107,7 +107,7 @@ defmodule MishkaPay.MixProject do
       {:splode, "~> 0.3"},
       # The Ash layer (`MishkaPay.Ash.*`) compiles only when the host has Ash. Without it the SDK
       # works on plain structs.
-      {:ash, "~> 3.37", optional: true},
+      {:ash, "~> 3.39 and >= 3.39.1", optional: true},
       # The inbox processes each webhook event as an AshOban job, with retries.
       {:ash_oban, "~> 0.10.3", optional: true},
       # `mix igniter.install mishka_pay` sets a host up (`Mix.Tasks.MishkaPay.Install`).
