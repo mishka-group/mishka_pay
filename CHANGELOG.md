@@ -15,6 +15,8 @@
 - Stripe: a read-back checkout names the discounts it applied (`discounts`), a code the buyer typed in the page's box included.
 - Stripe: an invoice read or listed names the PaymentIntent that paid it (`payment_id`; Stripe leaves `payments` out unless asked), and `list_invoices/3` takes `status:`, so `status: :paid, limit: 1` is a subscription's latest paid bill.
 
+- The optional Ash needs 3.39.1 or newer: Ash 3.38.1 and older have security advisories (EEF-CVE-2026-135701, EEF-CVE-2026-126333, EEF-CVE-2026-137159); the lock is on the newest Hex releases: `ash` 3.39.1, `ash_sql` 0.9.1, `ecto` 3.15.0, `ecto_sql` 3.15.0, `gettext` 1.1.0, `igniter` 0.9.0, `localize` 1.11.0, `yaml_elixir` 2.13.0
+
 ## 0.0.3
 
 - A subscription says when its card expires (`card_exp_month`, `card_exp_year`), read from the provider and kept on the synced row, so a host can warn a buyer before the card stops working.
