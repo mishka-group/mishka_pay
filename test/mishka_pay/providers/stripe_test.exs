@@ -1778,20 +1778,6 @@ defmodule MishkaPay.Providers.StripeTest do
     test "the areas Stripe keeps for v1 Customers refuse a customer account before any request" do
       MishkaPay.Test.stub_http(fn _conn -> flunk("no request") end)
 
-      sold = %{@checkout | customer: %{id: "acct_1"}}
-
-      for {checkout, keys} <- [
-            {Map.put(sold, :merchant_of_record, true), %{}},
-            {sold, %{merchant_of_record: true}}
-          ] do
-        MishkaPay.Test.put_keys("stripe", Map.put(keys, :secret_key, "sk_test_123"))
-
-        assert {:error, %Errors.Invalid{errors: [%{field: :customer, message: message}]}} =
-                 MishkaPay.checkout(checkout)
-
-        assert message =~ "customer_account"
-      end
-
       for refused <- [
             MishkaPay.list_entitlements("stripe", "acct_1", "site-a"),
             MishkaPay.usage_summary(

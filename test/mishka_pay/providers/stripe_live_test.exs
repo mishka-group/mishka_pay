@@ -1012,10 +1012,7 @@ defmodule MishkaPay.Providers.StripeLiveTest do
       reference: "v2-checkout-#{run}"
     }
 
-    # This account sells as the merchant of record by default (Managed Payments), which takes no
-    # customer account: Stripe answers as if the account did not exist.
-    assert {:error, %Errors.Rejected{code: "resource_missing", param: "customer_account"}} =
-             MishkaPay.checkout(checkout)
+    assert {:ok, %Checkout{id: "cs_test_" <> _}} = MishkaPay.checkout(checkout)
 
     assert {:ok, %Checkout{id: "cs_test_" <> _ = checkout_id}} =
              MishkaPay.checkout(

@@ -2,6 +2,7 @@
 
 ## 0.0.4
 
+- Stripe: a checkout for a customer account (`acct_...`) is sent as the merchant of record too, as Stripe now takes it; the local refusal for that pair is gone.
 - Inside Mishka CMS, Mishka Pay needs no Gettext config: with no `:gettext_backend` of its own it translates through `MishkaCmsCore.Gettext` once the site names its catalog with `config :mishka_cms_core, :gettext_backend`, and through `MishkaPay.Gettext` otherwise (`MishkaPay.Messages.backend_for/2`). Its own `:gettext_backend` still wins
 - Stripe: a code or id already taken is `Errors.Rejected` with `code: "already_exists"` whether Stripe says `resource_already_exists` or only its words, with the field it names as `param`; `list_promotion_codes/3` documents that `code:` matches without case and that a code is unique among the active ones only.
 - PayPal: a webhook's id is taken in the shape PayPal gives it (capital letters and digits, such as `8FK42612TG051112F`; a `WH-...` id kept from before still works), so `WebhookEndpoint.delete/2` no longer refuses a real webhook. `WH-...` is the shape of PayPal's event ids, and the stand-in now makes webhook ids as PayPal does.
