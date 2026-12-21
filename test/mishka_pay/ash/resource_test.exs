@@ -115,6 +115,7 @@ defmodule MishkaPay.Ash.ResourceTest do
       assert MishkaPay.Ash.listeners(Domain) == [
                WebhookEvent.MishkaPayListener,
                WebhookEvent.MishkaPayAnswerListener,
+               WebhookEvent.MishkaPayChangesListener,
                MishkaPay.Support.WebhookRejection.MishkaPayListener,
                MishkaPay.Support.Payment.MishkaPayListener,
                MishkaPay.Support.Subscription.MishkaPayListener,

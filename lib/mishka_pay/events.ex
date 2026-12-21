@@ -19,6 +19,8 @@ defmodule MishkaPay.Events do
   | `mishka_pay:subscription:changed` | the host | a subscription's state after it was synced, cancelled or resumed |
   | `mishka_pay:customer:changed` | the host | a customer after it was registered, synced or edited |
   | `mishka_pay:dispute:changed` | the host | a dispute after it was synced, answered or accepted |
+  | `mishka_pay:refund:changed` | the host | a refund after it was made, or after its webhook |
+  | `mishka_pay:payout:changed` | the host | a payout after its webhook |
 
   """
 
@@ -106,9 +108,28 @@ defmodule MishkaPay.Events do
   def dispute_changed, do: "mishka_pay:dispute:changed"
 
   @doc """
+  Fired after a refund changed, with `%{refund: %MishkaPay.Refund{}, record: record}`: `record` is
+  the payment's row, or `nil` when the project keeps none. The `:payment` kind's `:refund` action
+  fires it once the refund is made, and the inbox once a refund's webhook was worked, after the
+  payment was synced: a refund that was `:pending` and is now `:succeeded` or `:failed`, or one made
+  on the provider's own pages. One refund may be told more than once: go by its `:id` and `:status`.
+  """
+  @spec refund_changed() :: String.t()
+  def refund_changed, do: "mishka_pay:refund:changed"
+
+  @doc """
+  Fired after the inbox worked a payout's webhook, with `%{payout: %MishkaPay.Balance.Payout{},
+  record: nil}`: money on its way to the seller's bank, there, failed or canceled. No resource keeps
+  payouts. One may be told more than once: go by its `:id` and `:status`.
+  """
+  @spec payout_changed() :: String.t()
+  def payout_changed, do: "mishka_pay:payout:changed"
+
+  @doc """
   The event fired after a resource of `kind` wrote what its provider answered:
   `"mishka_pay:<kind>:changed"`, with `%{<kind> => struct, record: record}`. For the payment,
-  subscription, customer and dispute kinds it is the event of their own function above; for the
+  subscription, customer and dispute kinds, a refund and a payout it is the event of their own
+  function above; for the
   catalog, coupons, promotion codes, payment links and bills (`MishkaPay.Ash.Object.Spec`) it is
   the only one.
   """

@@ -113,14 +113,18 @@ if Code.ensure_loaded?(Ash) do
     @doc """
     Every listener a resource of the kind gets, each as `{name, macro module}`: its
     `MishkaPayListener`, and for the inbox also `MishkaPayAnswerListener`, which writes on each
-    event's row how long its webhook took to answer.
+    event's row how long its webhook took to answer, and `MishkaPayChangesListener`, which announces
+    a refund's and a payout's change.
     """
     @spec listeners(kind()) :: [{atom(), module()}]
     def listeners(:inbox),
       do: [
         {:MishkaPayListener, listener(:inbox)},
-        {:MishkaPayAnswerListener, MishkaPay.Ash.Inbox.Answer}
+        {:MishkaPayAnswerListener, MishkaPay.Ash.Inbox.Answer},
+        {:MishkaPayChangesListener, MishkaPay.Ash.Inbox.Changes}
       ]
+
+    def listeners(:offline_payment), do: []
 
     def listeners(kind), do: [{:MishkaPayListener, listener(kind)}]
 

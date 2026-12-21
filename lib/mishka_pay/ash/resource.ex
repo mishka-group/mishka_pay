@@ -51,8 +51,9 @@ if Code.ensure_loaded?(Ash) do
           type: :boolean,
           default: true,
           doc: """
-          Fires `mishka_pay:<kind>:changed` after each write the provider answered. The inbox
-          announces nothing either way.
+          Fires `mishka_pay:<kind>:changed` after each write the provider answered. An inbox
+          announces the refunds and payouts its events change, which no resource keeps
+          (`MishkaPay.Ash.Inbox.Changes`).
           """
         ],
         code_interface?: [
@@ -177,7 +178,9 @@ if Code.ensure_loaded?(Ash) do
 
     The trigger's worker and scheduler are `<Resource>.MishkaPayWorker` and
     `<Resource>.MishkaPayScheduler`. Its listener stores each event `MishkaPay.Webhook` checked,
-    and `<Resource>.MishkaPayAnswerListener` writes its answer time (`MishkaPay.Ash.Inbox.Answer`).
+    `<Resource>.MishkaPayAnswerListener` writes its answer time (`MishkaPay.Ash.Inbox.Answer`), and
+    `<Resource>.MishkaPayChangesListener` announces the refund or payout it changed
+    (`MishkaPay.Ash.Inbox.Changes`).
 
     ## `:webhook_rejection`
 

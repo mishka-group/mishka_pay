@@ -10,7 +10,7 @@ defmodule MishkaPay.Support.PaymentWatcher do
   @impl true
   def call(%{payment: payment, record: record} = state) do
     case Process.get(:"$callers") do
-      [test | _] -> send(test, {:payment_changed, payment, record})
+      [_ | _] = callers -> send(List.last(callers), {:payment_changed, payment, record})
       _none -> :ok
     end
 

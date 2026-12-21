@@ -141,7 +141,8 @@ The same provider object in two sites is two rows, one per site (`MishkaPay.Ash.
 - `keep_events_for 30` (inbox, default): processed events are deleted daily; `:forever` keeps them.
 - Inbox rows keep `received_at` (the webhook took the request in), `answer_ms` and
   `answer_status` (how long the answer took, written by `:answered` after it went out); an inbox
-  gets two listeners, `<Inbox>.MishkaPayListener` and `<Inbox>.MishkaPayAnswerListener`
+  gets three listeners, `<Inbox>.MishkaPayListener`, `<Inbox>.MishkaPayAnswerListener` and
+  `<Inbox>.MishkaPayChangesListener` (tells a changed refund or payout)
   (`MishkaPay.Ash.Resource.Info.listeners/1`).
 - Inbox telemetry: `[:mishka_pay, :inbox, :process, :stop]` (`:outcome`, `:lag`) and
   `[:mishka_pay, :inbox, :failed]`.
@@ -205,6 +206,9 @@ MishkaPay.Ash.subscribed?(MyApp.Pay.Subscription, user, tenant: site.id)
   / `mishka_pay:dispute:changed` with `%{payment | subscription | customer | dispute: struct,
   record: row}`. The
   host's own Ash notifiers (e.g. `Ash.Notifier.PubSub`) also see every action.
+- `mishka_pay:refund:changed` (`%{refund:, record: payment row}`) fires after the `:refund` action and
+  after a refund's webhook was worked; `mishka_pay:payout:changed` (`%{payout:, record: nil}`) after a
+  payout's webhook. Each may be told more than once: go by the `:id` and `:status`.
 - Every resource also gets the primary `:read`; with `code_interface? true` each action is a
   function of the resource named like it (`receive_event` for the inbox's `:receive`).
 - Errors are Ash errors on their fields (`MishkaPay.Ash.to_ash_error/1`); show
