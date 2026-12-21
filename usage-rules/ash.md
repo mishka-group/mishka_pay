@@ -181,8 +181,8 @@ MishkaPay.Ash.subscribed?(MyApp.Pay.Subscription, user, tenant: site.id)
 | Payment | `:sync` | `provider`, `payment_id`, `tenant` |
 | Payment | `:start_checkout` (generic) | `checkout` (the map `MishkaPay.checkout/1` takes) |
 | Payment | `:refund` (update) | `amount`, `reason`, `reference`, `by`, `note` |
-| Payment | `:mark_paid` (update; provider with `:by_hand`) | `amount`, `reference`, `by` (else the actor's id), `note`, `received_at` |
-| Payment | `:cancel` (update; provider with `:by_hand` or `:capture`) | `by` (else the actor's id), `note` |
+| Payment | `:mark_paid` (update; provider with `:by_hand`) | `amount`, `reference`, `by` (only without an actor; else it is the actor's id), `note`, `received_at` |
+| Payment | `:cancel` (update; provider with `:by_hand` or `:capture`) | `by` (only without an actor; else it is the actor's id), `note` |
 | Subscription | `:sync` | `provider`, `subscription_id`, `tenant` |
 | Subscription | `:cancel` (update) | `at`: `:period_end` (default) or `:now` |
 | Subscription | `:resume` (update) | none |

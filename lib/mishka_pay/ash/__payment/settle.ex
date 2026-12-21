@@ -8,7 +8,8 @@ if Code.ensure_loaded?(Ash) do
     The `:mark_paid` and `:cancel` actions of the `:payment` kind (`MishkaPay.Ash.Resource`): a
     person records money taken for a payment that is not paid online (`MishkaPay.mark_paid/1`), or
     ends one (`MishkaPay.cancel_payment/4`), before the transaction starts; the row is then written as
-    the provider answered and `mishka_pay:payment:changed` fires. `by/2` is who did it.
+    the provider answered and `mishka_pay:payment:changed` fires. `by/2` is who did it; a provider
+    whose payments a person settles refuses when it is nobody.
     """
 
     use Ash.Resource.Change
@@ -22,12 +23,15 @@ if Code.ensure_loaded?(Ash) do
       MishkaPay.Ash.provider_change(changeset, opts, &settle(&1, operation, by), &Sync.announce/2)
     end
 
-    @doc "Who runs the action: its `:by` argument, else the actor's `:id`, else `nil`."
+    @doc """
+    Who runs the action: the actor's `:id`, so nobody signs with another's name, else the `:by`
+    argument of a call without an actor, else `nil`.
+    """
     @spec by(Ash.Changeset.t(), Ash.Resource.Change.Context.t()) :: String.t() | nil
     def by(changeset, context) do
-      case {Ash.Changeset.get_argument(changeset, :by), context.actor} do
-        {nil, %{id: id}} when not is_nil(id) -> to_string(id)
-        {by, _actor} -> by
+      case context.actor do
+        %{id: id} when not is_nil(id) -> to_string(id)
+        _nobody -> Ash.Changeset.get_argument(changeset, :by)
       end
     end
 

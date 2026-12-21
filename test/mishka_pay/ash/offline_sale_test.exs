@@ -8,7 +8,15 @@ defmodule MishkaPay.Ash.OfflineSaleTest do
   use MishkaPay.DataCase, async: false
 
   alias MishkaPay.Providers.Offline
-  alias MishkaPay.Support.{OfflinePayment, Payment, PaymentWatcher, RefundWatcher, WebhookEvent}
+
+  alias MishkaPay.Support.{
+    OfflinePayment,
+    Payment,
+    PaymentWatcher,
+    RefundWatcher,
+    StaffPayment,
+    WebhookEvent
+  }
 
   setup do
     for plugin <- [
@@ -73,6 +81,33 @@ defmodule MishkaPay.Ash.OfflineSaleTest do
     assert_received {:refund_changed, %{reference: "r1", tenant: "site-a"}, %{id: ^row_id}}
     assert [%{status: :partially_refunded}] = Ash.read!(Payment, authorize?: false)
     assert Enum.all?(Ash.read!(WebhookEvent, authorize?: false), &(&1.status == :processed))
+  end
+
+  test "who the policies refuse, and nobody at all, moves no money at the provider" do
+    row = sold()
+    staffed = Ash.get!(StaffPayment, row.id, authorize?: false)
+
+    for actor <- [nil, %{id: 1}, %{id: 2, site: "site-b"}],
+        action <- [:mark_paid, :cancel, :refund] do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               staffed
+               |> Ash.Changeset.for_update(action, %{by: "me"}, actor: actor)
+               |> Ash.update()
+    end
+
+    for action <- [:mark_paid, :cancel, :refund],
+        do: assert({:error, _by} = run(row, action, %{}))
+
+    assert {:ok, %{status: :pending, received: [], refunds: []}} =
+             MishkaPay.fetch_payment("offline", row.provider_id, "site-a")
+  end
+
+  test "the actor is who did it, whatever name the input gives" do
+    assert {:ok, %{status: :paid} = row} =
+             run(sold(), :mark_paid, %{by: "somebody-else"}, actor: %{id: 7})
+
+    assert {:ok, %{received: [%{by: "7"}]}} =
+             MishkaPay.fetch_payment("offline", row.provider_id, "site-a")
   end
 
   test "a person cancels a sale nobody paid; without one the action is refused" do

@@ -5,8 +5,8 @@
 defmodule MishkaPay.ProviderKit do
   @moduledoc """
   What every provider adapter needs the same way, so each one keeps the same rules: idempotency
-  keys from a caller's own ids, the site's refund rule (`MishkaPay.Credentials`, `:refunds`), and
-  an `:invalid` error on a field, a checkout's options a provider cannot honour, and the tax a line
+  keys from a caller's own ids, the site's refund rule (`MishkaPay.Credentials`, `:refunds`), an
+  `:invalid` error on a field, a checkout's options a provider cannot honour, and the tax a line
   carries. Stripe and PayPal use it; a provider a project writes can too.
   """
 

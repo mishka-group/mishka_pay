@@ -113,10 +113,11 @@ synced. An identity on provider and payment id keeps one row per payment.
     is the tenant's runtime setting (`MishkaPay.Credentials`, `:refunds`). When the refund
     went through but the payment cannot be read again, the row counts the refund itself and
     the next sync brings the provider's word. `:by` and `:note` go to a provider whose
-    payments a person settles; without `:by` it is the actor's id.
+    payments a person settles; `:by` is the actor's id, or the argument
+    of a call without an actor.
   * `:mark_paid` records money a person took for a payment that is not paid online
-    (`MishkaPay.mark_paid/1`): all that is owed, or an `:amount` with its `:reference`; `:by`,
-    else the actor's id, says who. `:cancel` ends a payment not paid yet
+    (`MishkaPay.mark_paid/1`): all that is owed, or an `:amount` with its `:reference`; the actor's
+    id says who, or `:by` in a call without an actor; with neither it is refused. `:cancel` ends a payment not paid yet
     (`MishkaPay.cancel_payment/4`). Both answer `Unsupported` for a provider that has no such
     thing. Give them, like `:refund`, to staff alone in the resource's policies.
 

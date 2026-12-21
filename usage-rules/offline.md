@@ -56,9 +56,19 @@ MishkaPay.refund(%{provider: "offline", tenant: site.id, payment_id: id, by: use
 - A part needs a `reference` (a receipt or transfer number): the same one counts once. All that is
   still owed needs none.
 - `cancel_payment/4` is refused once money came; give it back with `refund/1`.
-- With Ash, use the `:payment` row's `:mark_paid`, `:cancel` and `:refund` with an actor.
+- With Ash, use the `:payment` row's `:mark_paid`, `:cancel` and `:refund` with the signed-in staff
+  member as the actor: `by` is then the actor's id, whatever the input says. With no actor and no `by`
+  the call is refused.
 - **Only staff may settle.** Nothing public reaches these calls: there is no webhook path for
-  `"offline"` (404). Never call them from a buyer's page, and give the three actions policies.
+  `"offline"` (404). Never call them from a buyer's page, never with `authorize?: false`, and look the
+  payment up as the actor, not by a bare id from the page. The package cannot know who your staff are:
+
+```elixir
+policy action([:mark_paid, :cancel, :refund]) do
+  authorize_if MyApp.Checks.StaffOfSite   # an Ash.Policy.SimpleCheck: decided before the provider acts
+end
+```
+
 - The buyer has no page to pay on: `checkout.url` is your `success_url` with the checkout's id. It
   proves nothing; say "waiting for your payment".
 - Do not call them inside a database transaction of your own: the listeners read the payment on
