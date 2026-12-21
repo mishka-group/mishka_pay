@@ -23,6 +23,8 @@ if Code.ensure_loaded?(Ash) do
     before any tenant is chosen.
     """
 
+    require Ash.Query
+
     @doc """
     The tenant of an action: a create's `:tenant` argument, else Ash's tenant; a generic action's
     (`:start_checkout`) is Ash's tenant.
@@ -48,6 +50,18 @@ if Code.ensure_loaded?(Ash) do
       case Map.has_key?(attrs, :tenant) or Map.has_key?(attrs, "tenant") do
         true -> attrs
         false -> Map.put(attrs, :tenant, tenant)
+      end
+    end
+
+    @doc """
+    `query` kept to the rows whose `:tenant` is `tenant`: `nil` finds the rows without one, never
+    every tenant's.
+    """
+    @spec filter(Ash.Query.t(), term()) :: Ash.Query.t()
+    def filter(query, tenant) do
+      case text(tenant) do
+        nil -> Ash.Query.filter(query, is_nil(tenant))
+        tenant -> Ash.Query.filter(query, tenant == ^tenant)
       end
     end
 

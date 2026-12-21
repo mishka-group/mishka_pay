@@ -351,9 +351,12 @@ if Code.ensure_loaded?(Ash) do
       ])
     end
 
-    @doc "The identity that keeps each provider object (or event) once."
+    @doc """
+    The identity that keeps each provider object (or event) once. An event is kept once per tenant:
+    two tenants on one provider account each get their own copy of it, on their own webhook URL.
+    """
     @spec identity(kind()) :: {atom(), [atom()]}
-    def identity(:inbox), do: {:provider_event, [:provider, :event_id]}
+    def identity(:inbox), do: {:provider_event, [:provider, :tenant, :event_id]}
     def identity(:payment), do: {:provider_payment, [:provider, :provider_id]}
     def identity(:subscription), do: {:provider_subscription, [:provider, :provider_id]}
     def identity(:customer), do: {:provider_customer, [:provider, :provider_id]}
@@ -369,11 +372,13 @@ if Code.ensure_loaded?(Ash) do
       do: {:provider_rejection, [:provider, :tenant, :reason, :day]}
 
     @doc """
-    The options of a kind's identity: a rejection's tenant may be nil (a site without keys), and
-    those rows count together, so its nils are not distinct.
+    The options of a kind's identity. An event's or a rejection's tenant may be nil (one set of keys,
+    a site without keys), and those rows are the same tenant's, so their nils are not distinct.
     """
     @spec identity_options(kind()) :: keyword()
-    def identity_options(:webhook_rejection), do: [nils_distinct?: false]
+    def identity_options(kind) when kind in [:inbox, :webhook_rejection],
+      do: [nils_distinct?: false]
+
     def identity_options(_kind), do: []
 
     @doc """

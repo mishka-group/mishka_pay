@@ -15,9 +15,8 @@ if Code.ensure_loaded?(Ash) do
 
     `MishkaPay.Ash.Resource` makes one for each inbox that listens, as
     `<Resource>.MishkaPayAnswerListener`, and `MishkaPay.Ash.listeners/1` lists it. It runs after
-    the answer went out, in one `UPDATE` of the event's row by its provider and event id (the
-    resource's notifiers see it, so an open page shows the time); a refused
-    message has no row and is left to the `:webhook_rejection` kind. A row sent again by the
+    the answer went out, in one `UPDATE` of the event's row by its provider, tenant and event id
+    (the resource's notifiers see it, so an open page shows the time); a refused message has no row and is left to the `:webhook_rejection` kind. A row sent again by the
     provider gets the time of its last answer.
     """
 
@@ -43,12 +42,10 @@ if Code.ensure_loaded?(Ash) do
 
     @doc false
     def record(resource, %{event: event, answer_ms: answer_ms, status: status} = state) do
-      provider = event.provider
-      event_id = event.id
-
       _result =
         resource
-        |> Ash.Query.filter(provider == ^provider and event_id == ^event_id)
+        |> Ash.Query.filter(provider == ^event.provider and event_id == ^event.id)
+        |> MishkaPay.Ash.Tenant.filter(event.tenant)
         |> Ash.bulk_update(:answered, %{answer_ms: answer_ms, answer_status: status},
           authorize?: false,
           notify?: true,

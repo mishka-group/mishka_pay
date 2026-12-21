@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.5
+
+- Inbox: an event is kept once per site instead of once per provider account, so two sites on one account no longer swallow each other's events. The `:provider_event` identity now holds the tenant: run `mix ash.codegen` and migrate (every row kept so far fits it)
+
 ## 0.0.4
 
 - Inside Mishka CMS, Mishka Pay needs no Gettext config: with no `:gettext_backend` of its own it translates through `MishkaCmsCore.Gettext` once the site names its catalog with `config :mishka_cms_core, :gettext_backend`, and through `MishkaPay.Gettext` otherwise (`MishkaPay.Messages.backend_for/2`). Its own `:gettext_backend` still wins

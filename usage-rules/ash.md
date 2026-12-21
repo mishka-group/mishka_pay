@@ -134,6 +134,9 @@ The same provider object in two sites is two rows, one per site (`MishkaPay.Ash.
 - Read-only generic actions: payment `:refunds`, subscription `:upcoming_invoice` and
   `:preview_change` (the `:change` arguments), each with the row's `id`.
 - `:register` with a `reference` reuses the site's customer for it.
+- The inbox's identity is `:provider`, `:tenant` and `:event_id` (a missing tenant is one tenant of
+  its own), so sites that share one provider account each keep and work their own copy. Such a site
+  also hears of the others' payments: match a payment's `:reference` before acting on it.
 - `keep_events_for 30` (inbox, default): processed events are deleted daily; `:forever` keeps them.
 - Inbox rows keep `received_at` (the webhook took the request in), `answer_ms` and
   `answer_status` (how long the answer took, written by `:answered` after it went out); an inbox
@@ -166,7 +169,7 @@ MishkaPay.Ash.subscribed?(MyApp.Pay.Subscription, user, tenant: site.id)
 
 | Resource | Action | Args |
 |---|---|---|
-| Inbox | `:receive` (by the listener) | the event; stored once per provider event id |
+| Inbox | `:receive` (by the listener) | the event; stored once per provider, tenant and event id |
 | Inbox | `:process`, `:note_error`, `:fail` (by its AshOban trigger); `:skip`, `:bring_back` (by a person) | none; `fail` takes `error`, `skip` takes `reason` and `by` |
 | Inbox | `:answered` (by its answer listener) | `answer_ms`, `answer_status` |
 | Webhook rejection | `:count` (by its listener) | `provider`, `tenant`, `reason`, `day`, `last_at`; adds one to the day's row |

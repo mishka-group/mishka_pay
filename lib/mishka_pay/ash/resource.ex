@@ -155,8 +155,11 @@ if Code.ensure_loaded?(Ash) do
     It holds the event's provider, tenant, id, type, object, payment, subscription, dispute, mode
     and time (see `MishkaPay.Event`), its `:status` (`:pending`, `:processed`, `:failed`), the
     `:last_error` (kept from each failed try, while it is still tried again) and when it was
-    processed. An identity on provider and event id keeps each event once, however often the
-    provider sends it. `:received_at` is when the webhook took the request in, and
+    processed. An identity on provider, tenant and event id keeps each event once per tenant,
+    however often the provider sends it: two tenants on one provider account each get the
+    account's events on their own webhook URL, and neither copy takes the place of the other. An
+    event that came without a tenant (a project with one set of keys) is kept once too, apart from
+    any tenant's copy. `:received_at` is when the webhook took the request in, and
     `:answer_ms` and `:answer_status` how long it took to answer it and with which status,
     written by `:answered` once the answer went out (`mishka_pay:webhook:answered`).
 
