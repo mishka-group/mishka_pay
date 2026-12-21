@@ -12,7 +12,7 @@ defmodule ShopWeb.StaffSignInLive do
     <Layouts.app flash={@flash}>
       <h1 class="text-2xl font-semibold">Staff</h1>
       <p class="text-sm opacity-70">
-        The code is <code>STAFF_CODE</code> of the shop's environment. Without one nobody gets in.
+        The seeds add one person, from <code>STAFF_EMAIL</code> and <code>STAFF_CODE</code>.
       </p>
       <.form
         for={%{}}
@@ -26,7 +26,7 @@ defmodule ShopWeb.StaffSignInLive do
           <input name="email" type="email" required class="input input-sm" data-testid="staff-email" />
         </label>
         <label class="fieldset">
-          <span class="fieldset-legend">Staff code</span>
+          <span class="fieldset-legend">Your code</span>
           <input
             name="code"
             type="password"

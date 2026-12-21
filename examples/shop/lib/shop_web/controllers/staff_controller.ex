@@ -1,42 +1,36 @@
 defmodule ShopWeb.StaffController do
   @moduledoc """
-  Signs a staff member in with their email and the shop's staff code (`Shop.Accounts.Staff`), and
-  keeps their id in the session as `:staff_id`, apart from a member's. A real host signs its staff in
-  its own way, each with a secret of their own, and limits the tries.
+  Signs a staff member in (`ShopWeb.StaffAuth.find/2`) and out. The session keeps their id, and the
+  name their open pages listen on (`:live_socket_id`): signing out closes those pages in every tab.
   """
 
   use ShopWeb, :controller
 
-  alias Shop.Accounts.Staff
+  alias ShopWeb.StaffAuth
 
-  @tenant "demo"
+  def sign_in(conn, params) do
+    case StaffAuth.find(params["email"], params["code"]) do
+      {:ok, staff} ->
+        conn
+        |> configure_session(renew: true)
+        |> clear_session()
+        |> put_session(:staff_id, staff.id)
+        |> put_session(:live_socket_id, StaffAuth.topic(staff.id))
+        |> redirect(to: ~p"/staff")
 
-  def sign_in(conn, %{"email" => email, "code" => code}) do
-    with true <- Staff.code?(code),
-         {:ok, staff} <- staff(email) do
-      conn
-      |> configure_session(renew: true)
-      |> put_session(:staff_id, staff.id)
-      |> redirect(to: ~p"/staff")
-    else
-      false -> refused(conn, "That is not the shop's staff code.")
-      {:error, error} -> refused(conn, MishkaPay.Ash.message(error))
+      :nobody ->
+        conn
+        |> put_flash(:error, "That email and code are no staff member's.")
+        |> redirect(to: ~p"/staff/sign-in")
     end
   end
 
   def sign_out(conn, _params) do
-    conn
-    |> delete_session(:staff_id)
-    |> redirect(to: ~p"/staff/sign-in")
-  end
+    conn |> get_session(:staff_id) |> StaffAuth.disconnect()
 
-  # There is no actor yet: this is where one is made.
-  defp staff(email),
-    do: Ash.create(Staff, %{email: email, tenant: @tenant}, action: :sign_in, authorize?: false)
-
-  defp refused(conn, message) do
     conn
-    |> put_flash(:error, message)
+    |> configure_session(renew: true)
+    |> clear_session()
     |> redirect(to: ~p"/staff/sign-in")
   end
 end

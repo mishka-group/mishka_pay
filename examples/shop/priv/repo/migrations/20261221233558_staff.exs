@@ -12,6 +12,8 @@ defmodule Shop.Repo.Migrations.Staff do
       add :id, :uuid, null: false, default: fragment("gen_random_uuid()"), primary_key: true
       add :email, :text, null: false
       add :tenant, :text, null: false
+      add :active, :boolean, null: false, default: true
+      add :code_hash, :text, null: false
 
       add :inserted_at, :utc_datetime_usec,
         null: false,
@@ -22,11 +24,11 @@ defmodule Shop.Repo.Migrations.Staff do
         default: fragment("(now() AT TIME ZONE 'utc')")
     end
 
-    create unique_index(:staff, [:tenant, :email], name: "staff_unique_email_index")
+    create unique_index(:staff, [:email], name: "staff_unique_email_index")
   end
 
   def down do
-    drop_if_exists unique_index(:staff, [:tenant, :email], name: "staff_unique_email_index")
+    drop_if_exists unique_index(:staff, [:email], name: "staff_unique_email_index")
 
     drop table(:staff)
   end

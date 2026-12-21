@@ -5,8 +5,8 @@ defmodule ShopWeb.StaffLive do
   `:cancel`, `:refund`). Below, the keys each installed provider needs
   (`MishkaPay.credential_fields/1`), as a settings page would draw their form.
 
-  Only staff open it (`ShopWeb.StaffAuth`). Each press reads the staff member again, looks the
-  payment up among those they may see, and runs the action with them as the actor under the policies
+  Only staff open it (`ShopWeb.StaffAuth`). Each press and each reload reads the staff
+  member again; a press looks the payment up among those they may see, and runs the action with them as the actor under the policies
   of `Shop.Pay.Payment`. Who did it is that actor, never something the page sends.
   """
 
@@ -28,7 +28,12 @@ defmodule ShopWeb.StaffLive do
   end
 
   @impl true
-  def handle_info({:mishka_pay, :payment, _changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:mishka_pay, :payment, _changed}, socket) do
+    case StaffAuth.current(socket.assigns.staff.id) do
+      {:ok, staff} -> {:noreply, socket |> assign(staff: staff) |> load()}
+      :nobody -> {:noreply, StaffAuth.sign_in(socket)}
+    end
+  end
 
   @impl true
   def handle_event("settle", %{"payment" => id, "do" => action} = params, socket) do
@@ -38,7 +43,7 @@ defmodule ShopWeb.StaffLive do
       {:noreply, socket |> load() |> put_flash(:info, "Saved.")}
     else
       :nobody ->
-        {:noreply, redirect(socket, to: ~p"/staff/sign-in")}
+        {:noreply, StaffAuth.sign_in(socket)}
 
       {:ok, nil} ->
         {:noreply, put_flash(socket, :error, "That payment is not one of yours.")}

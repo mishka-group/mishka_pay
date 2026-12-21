@@ -71,17 +71,19 @@ the seeds (`priv/repo/seeds.exs`): the products and the site's settings.
 
 ### Staff
 
-`/staff` is for the people of the shop. Put a code of your own in `.env`; without one nobody gets in:
+`/staff` is for the people of the shop. The seeds add the first one when `.env` holds their email and a
+code of at least 12 characters; without them nobody gets in:
 
 ```bash
+STAFF_EMAIL=you@example.com
 STAFF_CODE=...
 ```
 
-One code for everybody is the demo's stand-in, there to show the pattern around it. In a real host
-replace `ShopWeb.StaffController` and `Shop.Accounts.Staff` with your own login (a secret for each
-person, a limit on tries) and your own roles, and keep the rest: the signed-in person is the Ash actor,
-the resource's policies decide, a press asks again whether they still may, and who did it is the actor,
-never a value the page sends.
+**A real host uses its own accounts here**, with its own login, roles and limit on tries;
+`Shop.Accounts.Staff` and `ShopWeb.StaffController` are a stand-in. Keep the pattern around them:
+signing in never makes an account, the signed-in person is the Ash actor and the resource's policies
+decide, an open page asks again whether they still may and closes when they sign out or are disabled
+(`Shop.Accounts.Staff` `:disable`), and who did it is the actor, never a value the page sends.
 
 The front page is a console for the developer who runs the demo on a sandbox: it refunds, cancels and
 changes settings for whoever opens it, with `authorize?: false`. Never put those parts on a page a buyer

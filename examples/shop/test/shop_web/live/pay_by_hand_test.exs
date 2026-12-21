@@ -11,14 +11,23 @@ defmodule ShopWeb.PayByHandTest do
 
   setup do
     ShopWeb.StripeStub.stub(fn _method, _path, _params -> nil end)
-    :ok
+    %{clerk: hire("clerk@example.com", "demo")}
   end
+
+  defp hire(email, site),
+    do:
+      Ash.create!(Staff, %{email: email, tenant: site, code: @code},
+        action: :hire,
+        authorize?: false
+      )
 
   defp buyer(conn, email \\ "ada@example.com"),
     do: post(conn, ~p"/member", %{"email" => email})
 
-  defp staff(conn, code \\ @code),
-    do: post(conn, ~p"/staff", %{"email" => "clerk@example.com", "code" => code})
+  defp staff(conn, email \\ "clerk@example.com", code \\ @code),
+    do: post(conn, ~p"/staff", %{"email" => email, "code" => code})
+
+  defp kept, do: Ash.update!(row(), %{}, action: :resync, authorize?: false)
 
   defp order(conn, way \\ "cash_on_delivery") do
     {:ok, page, _html} = live(conn, ~p"/")
@@ -40,7 +49,10 @@ defmodule ShopWeb.PayByHandTest do
   defp status?(page, status), do: has_element?(page, "[data-testid=staff-status]", status)
   defp row, do: Ash.read_one!(Payment, authorize?: false)
 
-  test "a buyer orders, and staff record the money in parts and give it back", %{conn: conn} do
+  test "a buyer orders, and staff record the money in parts and give it back", %{
+    conn: conn,
+    clerk: clerk
+  } do
     order(buyer(conn))
     {:ok, page, _html} = live(staff(conn), ~p"/staff")
 
@@ -51,7 +63,6 @@ defmodule ShopWeb.PayByHandTest do
     settle(page, "mark_paid", %{"by" => "somebody-else"})
     assert status?(page, "paid")
 
-    [clerk] = Ash.read!(Staff, authorize?: false)
     {:ok, payment} = MishkaPay.fetch_payment("offline", row().provider_id, "demo")
     assert Enum.map(payment.received, & &1.by) == [clerk.id, clerk.id]
 
@@ -68,12 +79,27 @@ defmodule ShopWeb.PayByHandTest do
     assert has_element?(page, "[data-testid=credential-fields-provider]", "needs no key")
   end
 
-  test "a buyer cannot open the staff page, with or without a wrong code", %{conn: conn} do
-    assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = live(buyer(conn), ~p"/staff")
+  test "an unknown email and a wrong code get one answer, and make nobody", %{conn: conn} do
+    wrong = staff(conn, "clerk@example.com", "a guess of the code")
+    unknown = staff(conn, "stranger@example.com")
 
-    refused = staff(conn, "guess")
-    assert redirected_to(refused) == "/staff/sign-in"
-    assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = live(refused, ~p"/staff")
+    for refused <- [wrong, unknown] do
+      assert redirected_to(refused) == "/staff/sign-in"
+      assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = live(refused, ~p"/staff")
+    end
+
+    assert wrong.assigns.flash == unknown.assigns.flash
+    assert [%{email: "clerk@example.com"}] = Ash.read!(Staff, authorize?: false)
+  end
+
+  test "a code is kept only as its hash", %{clerk: clerk} do
+    refute clerk.code_hash =~ @code
+    refute inspect(clerk) =~ clerk.code_hash
+    refute hire("other@example.com", "demo").code_hash == clerk.code_hash
+  end
+
+  test "a buyer cannot open the staff page, not even with a staff member's email", %{conn: conn} do
+    assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = live(buyer(conn), ~p"/staff")
 
     as_clerk = buyer(conn, "clerk@example.com")
     assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = live(as_clerk, ~p"/staff")
@@ -92,7 +118,7 @@ defmodule ShopWeb.PayByHandTest do
 
     assert catch_exit(render_click(page, "settle", sent))
 
-    assert %{status: :pending} = Ash.update!(row(), %{}, action: :resync, authorize?: false)
+    assert %{status: :pending} = kept()
   end
 
   test "the policies refuse everybody but the site's staff, before the provider is asked", %{
@@ -100,14 +126,10 @@ defmodule ShopWeb.PayByHandTest do
   } do
     order(buyer(conn))
     [member] = Ash.read!(Member, authorize?: false)
+    elsewhere = hire("eve@example.com", "other")
+    left = disable(hire("bob@example.com", "demo"))
 
-    {:ok, elsewhere} =
-      Ash.create(Staff, %{email: "eve@example.com", tenant: "other"},
-        action: :sign_in,
-        authorize?: false
-      )
-
-    for actor <- [nil, member, elsewhere], action <- [:mark_paid, :cancel, :refund] do
+    for actor <- [nil, member, elsewhere, left], action <- [:mark_paid, :cancel, :refund] do
       assert {:error, %Ash.Error.Forbidden{}} =
                row() |> Ash.Changeset.for_update(action, %{}, actor: actor) |> Ash.update()
     end
@@ -119,14 +141,62 @@ defmodule ShopWeb.PayByHandTest do
     assert [_own] = Ash.read!(Payment, actor: member)
   end
 
-  test "a staff member whose rights were taken away while the page was open settles nothing", %{
-    conn: conn
-  } do
-    order(buyer(conn))
-    {:ok, page, _html} = live(staff(conn), ~p"/staff")
-    Staff |> Ash.read_one!(authorize?: false) |> Ash.destroy!(authorize?: false)
+  describe "a staff member who" do
+    setup %{conn: conn} do
+      order(buyer(conn))
+      signed_in = staff(conn)
+      {:ok, page, _html} = live(signed_in, ~p"/staff")
+      %{signed_in: signed_in, staff_page: page}
+    end
 
-    assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = settle(page, "mark_paid")
-    assert %{status: :pending} = Ash.update!(row(), %{}, action: :resync, authorize?: false)
+    test "is disabled loses the open page, and cannot sign in again, also after new seeds", %{
+      conn: conn,
+      clerk: clerk,
+      staff_page: page
+    } do
+      disable(clerk)
+      assert_redirect(page, ~p"/staff/sign-in")
+
+      hire(clerk.email, "demo")
+      assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = live(staff(conn), ~p"/staff")
+      assert %{status: :pending} = kept()
+    end
+
+    test "is disabled unheard by the page settles nothing", %{clerk: clerk, staff_page: page} do
+      disable_unheard(clerk)
+      assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = settle(page, "mark_paid")
+      assert %{status: :pending} = kept()
+    end
+
+    test "is disabled unheard by the page gets no reload", %{clerk: clerk, staff_page: page} do
+      disable_unheard(clerk)
+      send(page.pid, {:mishka_pay, :payment, %{}})
+      assert_redirect(page, ~p"/staff/sign-in")
+    end
+
+    test "signs out in another tab loses the open page, and it settles nothing", %{
+      clerk: clerk,
+      signed_in: signed_in,
+      staff_page: page
+    } do
+      topic = get_session(signed_in, :live_socket_id)
+      assert topic == ShopWeb.StaffAuth.topic(clerk.id)
+      ShopWeb.Endpoint.subscribe(topic)
+
+      signed_out = delete(signed_in, ~p"/staff")
+      assert_receive %Phoenix.Socket.Broadcast{topic: ^topic, event: "disconnect"}
+      assert get_session(signed_out) == %{}
+
+      assert_redirect(page, ~p"/staff/sign-in")
+      assert catch_exit(settle(page, "mark_paid"))
+      assert {:error, {:redirect, %{to: "/staff/sign-in"}}} = live(signed_out, ~p"/staff")
+      assert %{status: :pending} = kept()
+    end
   end
+
+  defp disable(staff), do: Ash.update!(staff, %{}, action: :disable, authorize?: false)
+
+  # As if the broadcast had not reached the page.
+  defp disable_unheard(staff),
+    do: staff |> Ecto.Changeset.change(active: false) |> Shop.Repo.update!()
 end

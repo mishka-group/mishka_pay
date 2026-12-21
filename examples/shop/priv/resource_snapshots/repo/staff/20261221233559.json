@@ -38,6 +38,30 @@
     },
     {
       "allow_nil?": false,
+      "default": "true",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "active",
+      "type": "boolean"
+    },
+    {
+      "allow_nil?": false,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "code_hash",
+      "type": "text"
+    },
+    {
+      "allow_nil?": false,
       "default": "fragment(\"(now() AT TIME ZONE 'utc')\")",
       "generated?": false,
       "precision": null,
@@ -67,17 +91,13 @@
   "custom_indexes": [],
   "custom_statements": [],
   "has_create_action": true,
-  "hash": "5D14FF0E62BC17DFD6658DBFA8F1495D0CDBE9EF5C3F3A922E43350D5C25F907",
+  "hash": "8CA38C4B09891BD7C03EC8CEEFDE91B70ABF27345986C59FE78AF631197AF09F",
   "identities": [
     {
       "all_tenants?": false,
       "base_filter": null,
       "index_name": "staff_unique_email_index",
       "keys": [
-        {
-          "type": "atom",
-          "value": "tenant"
-        },
         {
           "type": "atom",
           "value": "email"
