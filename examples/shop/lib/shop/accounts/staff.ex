@@ -9,7 +9,8 @@ defmodule Shop.Accounts.Staff do
   closes that person's open pages. The row stays, since payments name it, and hiring the same person
   again gives a new code, not the rights.
 
-  A stand-in, to show the pattern around it: a real host uses its own accounts here.
+  A stand-in, to show the pattern around it: a copied session cookie stays valid until the person is
+  disabled, so a real host uses its own accounts with revocable sessions here.
   """
 
   use Ash.Resource, domain: Shop.Accounts, data_layer: AshPostgres.DataLayer

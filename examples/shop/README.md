@@ -83,7 +83,9 @@ STAFF_CODE=...
 `Shop.Accounts.Staff` and `ShopWeb.StaffController` are a stand-in. Keep the pattern around them:
 signing in never makes an account, the signed-in person is the Ash actor and the resource's policies
 decide, an open page asks again whether they still may and closes when they sign out or are disabled
-(`Shop.Accounts.Staff` `:disable`), and who did it is the actor, never a value the page sends.
+(`Shop.Accounts.Staff` `:disable`), and who did it is the actor, never a value the page sends. A copied
+session cookie stays valid until the person is disabled, so a real host uses its own accounts with
+revocable sessions here.
 
 The front page is a console for the developer who runs the demo on a sandbox: it refunds, cancels and
 changes settings for whoever opens it, with `authorize?: false`. Never put those parts on a page a buyer
