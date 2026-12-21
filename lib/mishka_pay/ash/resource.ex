@@ -26,8 +26,8 @@ if Code.ensure_loaded?(Ash) do
           required: true,
           doc: """
           What the resource keeps: `:inbox` (each checked webhook event), `:webhook_rejection` (a
-          count of the webhook messages refused), `:payment`, `:subscription`, `:customer` or
-          `:dispute`; or what a site manages from its admin:
+          count of the webhook messages refused), `:payment`, `:offline_payment` (what
+          `MishkaPay.Providers.Offline` keeps), `:subscription`, `:customer` or `:dispute`; or what a site manages from its admin:
           `:product`, `:price`, `:coupon`, `:promotion_code`, `:payment_link` or `:invoice`
           (`MishkaPay.Ash.Object.Spec`).
           """
@@ -215,9 +215,24 @@ if Code.ensure_loaded?(Ash) do
         `MishkaPay.Refund` in the record's `:refund` metadata. How often a payment may be refunded
         is the tenant's runtime setting (`MishkaPay.Credentials`, `:refunds`). When the refund
         went through but the payment cannot be read again, the row counts the refund itself and
-        the next sync brings the provider's word.
+        the next sync brings the provider's word. `:by` and `:note` go to a provider whose
+        payments a person settles; without `:by` it is the actor's id.
+      * `:mark_paid` records money a person took for a payment that is not paid online
+        (`MishkaPay.mark_paid/1`): all that is owed, or an `:amount` with its `:reference`; `:by`,
+        else the actor's id, says who. `:cancel` ends a payment not paid yet
+        (`MishkaPay.cancel_payment/4`). Both answer `Unsupported` for a provider that has no such
+        thing. Give them, like `:refund`, to staff alone in the resource's policies.
 
     Its listener syncs the payment each inbox event concerns.
+
+    ## `:offline_payment`
+
+    What `MishkaPay.Providers.Offline` keeps: the payment as the provider's own books hold it, with
+    each movement of money (who, when, how much, which reference). It is no copy of anything, so
+    never empty it. The `:payment` kind shows it like any provider's payment. It has no listener
+    and no code interface: only the provider writes it, one payment at a time under a row lock, so
+    its data layer needs transactions and `FOR UPDATE` (AshPostgres). Keep it global, like the
+    inbox; the provider keeps tenants apart itself.
 
     ## `:subscription`
 

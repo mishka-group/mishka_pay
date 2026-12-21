@@ -42,6 +42,9 @@ defmodule MishkaPay.Payment do
       where the provider scores nothing (PayPal).
     * `:fraud_review`: the review the provider's fraud rules opened on it, when there is one
       (Stripe Radar's, read with its charge): while `open` the seller still has to look at it.
+    * `:received`: for a payment a person settles (`:by_hand`), each `MishkaPay.MoneyReceived` with
+      who took it and when, newest first; `:amount_captured` is their sum, so a payment still
+      `:pending` may have a part. `[]` for one paid online.
     * `:refunds`: every `MishkaPay.Refund` made on it, newest first.
     * `:checkout_id`, `:items`: the checkout that took it and what it sold, each a
       `MishkaPay.Price` with its provider `:id`, `:product_id`, `:name`, unit `:amount` and
@@ -82,6 +85,7 @@ defmodule MishkaPay.Payment do
     field :risk_level, String.t(), derives: "validate(string)"
     field :risk_score, non_neg_integer(), derives: "validate(integer)"
     field :refunds, list(), structs: MishkaPay.Refund, default: []
+    field :received, list(), structs: MishkaPay.MoneyReceived, default: []
     field :checkout_id, String.t(), derives: "validate(string)"
     field :items, list(), structs: MishkaPay.Price, default: []
     field :created_at, DateTime.t(), derives: "validate(struct)"

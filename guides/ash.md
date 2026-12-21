@@ -32,6 +32,7 @@ by hand, `MishkaPay.Ash.listeners(MyApp.Pay)` lists them all in the domain's ord
 - **inbox**: stores each verified webhook once and works it with retries (10 tries, the reason of
   each failure kept on the row).
 - **payment**: `:sync` reads a payment from the provider; `:start_checkout`; `:refund`;
+  `:mark_paid` and `:cancel` for a payment not made online;
   `:refunds` (read-only: the row's refunds).
 - **subscription**: `:sync`, `:cancel`, `:resume`, `:change` (plan or quantity, with proration),
   `:pause`, `:resume_collection`; read-only `:upcoming_invoice` and `:preview_change`.
@@ -40,6 +41,8 @@ by hand, `MishkaPay.Ash.listeners(MyApp.Pay)` lists them all in the domain's ord
 - A customer's `:register` reads again the customer the site already has for that `reference`
   instead of making a second one, so it is safe to call on every purchase.
 - **customer**: `:register`, `:sync`, `:edit`, `:portal`.
+- **offline_payment**: what `MishkaPay.Providers.Offline` keeps of a payment not made by card online
+  (cash on delivery, bank transfer, pickup); act on its **payment** row.
 - **dispute**: `:sync`, `:submit_evidence`, `:accept`.
 - **product**: `:sync`, `:add`, `:edit`, `:archive`. **price**: `:sync`, `:add`, `:archive`.
 - **coupon**: `:sync`, `:add`, `:remove`. **promotion_code**: `:sync`, `:add`, `:edit`.

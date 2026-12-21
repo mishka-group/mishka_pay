@@ -60,10 +60,10 @@ defmodule MishkaPay.Ash.ResourceTest do
     test "an action the kind does not have is a compile error that names the kind's actions" do
       error =
         assert_raise Spark.Error.DslError, fn ->
-          compile(quote(do: [kind: :payment, actions: [:sync, :cancel]]))
+          compile(quote(do: [kind: :payment, actions: [:sync, :pause]]))
         end
 
-      assert error.message =~ ":cancel is not an action of the :payment kind"
+      assert error.message =~ ":pause is not an action of the :payment kind"
       assert error.message =~ ":sync, :start_checkout, :refund"
     end
 
@@ -74,6 +74,19 @@ defmodule MishkaPay.Ash.ResourceTest do
         end
 
       assert error.message =~ "An :inbox works only with all of its actions"
+    end
+
+    test "offline payments without row locks, or without all of their actions, are a compile error" do
+      assert_raise Spark.Error.DslError, ~r/needs a data layer with transactions/, fn ->
+        compile(quote(do: [kind: :offline_payment]))
+      end
+
+      dsl =
+        MishkaPay.Support.OfflinePayment.spark_dsl_config()
+        |> Spark.Dsl.Transformer.set_option([:mishka_pay], :actions, [:open])
+
+      assert {:error, %Spark.Error.DslError{message: message}} = ApplyKind.transform(dsl)
+      assert message =~ "works only with all of its actions"
     end
 
     test "an inbox in a project without AshOban is refused with what to add" do

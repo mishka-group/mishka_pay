@@ -17,7 +17,7 @@ defmodule MishkaPay.Check do
     * `:keys`: the site's keys plugin answers keys for it (`MishkaPay.Credentials`);
     * `:keys_accepted`: the provider takes the keys, with one read call
       (`MishkaPay.Provider` `check_keys/1`, when the provider has it);
-    * `:webhook_secret`: the keys carry the secret webhooks are checked with;
+    * `:webhook_secret`: at a provider with webhooks, the keys carry the secret they are checked with;
     * `:webhook_endpoint`: with `webhook_url:`, the provider sends every event Mishka Pay acts on
       to it (`MishkaPay.Providers.Stripe.WebhookEndpoint`, `MishkaPay.Providers.PayPal.WebhookEndpoint`);
     * `:listeners`: with `domain:` (an Ash domain), each of its Mishka Pay listeners is started;
@@ -52,9 +52,8 @@ defmodule MishkaPay.Check do
       {:ok, keys} ->
         [
           {:keys, :ok},
-          {:keys_accepted, accepted(module, keys)},
-          {:webhook_secret, secret(keys)}
-        ] ++ endpoint(provider, tenant, opts[:webhook_url])
+          {:keys_accepted, accepted(module, keys)}
+        ] ++ secret(module, keys) ++ endpoint(provider, tenant, opts[:webhook_url])
 
       {:error, error} ->
         [{:keys, {:error, Exception.message(error)}}]
@@ -69,10 +68,19 @@ defmodule MishkaPay.Check do
     end
   end
 
-  defp secret(keys) do
-    case Credentials.webhook_secrets(keys) do
-      [] -> {:error, "the keys have no webhook_secret: webhooks cannot be checked"}
-      _secrets -> :ok
+  defp secret(module, keys) do
+    case {:webhook in module.capabilities(), Credentials.webhook_secrets(keys)} do
+      {false, _none} ->
+        []
+
+      {true, []} ->
+        [
+          {:webhook_secret,
+           {:error, "the keys have no webhook_secret: webhooks cannot be checked"}}
+        ]
+
+      {true, _secrets} ->
+        [{:webhook_secret, :ok}]
     end
   end
 

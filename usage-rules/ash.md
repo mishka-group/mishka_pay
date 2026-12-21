@@ -25,7 +25,7 @@ defmodule MyApp.Pay.Subscription do
     extensions: [MishkaPay.Ash.Resource]
 
   mishka_pay do
-    kind :subscription                     # :inbox | :webhook_rejection | :payment | :subscription | :customer | :dispute
+    kind :subscription                     # :inbox | :webhook_rejection | :payment | :offline_payment | :subscription | :customer | :dispute
     actions [:sync, :cancel]               # optional; default: every action of the kind
     listen? true                           # default: <Resource>.MishkaPayListener is made
     announce? true                         # default: mishka_pay:subscription:changed after writes
@@ -48,6 +48,9 @@ end
   keys, an unreadable or too large body), one row per `provider`, `tenant`, `reason` and `day`
   with its `count` and `last_at`; never a body. Keep it global like the inbox (no `tenant_from`,
   no multitenancy). Its `:count` action is run by its listener.
+- `kind :offline_payment` is where `MishkaPay.Providers.Offline` keeps its payments (see
+  `usage-rules/offline.md`). It is the only record of that money: never empty the table. Only the
+  provider writes it; act on the `:payment` row.
 - What the host defines itself is kept: an attribute, identity, calculation, action, relationship
   or code interface of the same name is never added again (change a type that way).
 - An action the kind does not have, an `:inbox` without all of its actions, or an `:inbox`
@@ -177,7 +180,9 @@ MishkaPay.Ash.subscribed?(MyApp.Pay.Subscription, user, tenant: site.id)
 | Webhook rejection | `:count` (by its listener) | `provider`, `tenant`, `reason`, `day`, `last_at`; adds one to the day's row |
 | Payment | `:sync` | `provider`, `payment_id`, `tenant` |
 | Payment | `:start_checkout` (generic) | `checkout` (the map `MishkaPay.checkout/1` takes) |
-| Payment | `:refund` (update) | `amount`, `reason`, `reference` |
+| Payment | `:refund` (update) | `amount`, `reason`, `reference`, `by`, `note` |
+| Payment | `:mark_paid` (update; provider with `:by_hand`) | `amount`, `reference`, `by` (else the actor's id), `note`, `received_at` |
+| Payment | `:cancel` (update; provider with `:by_hand` or `:capture`) | `by` (else the actor's id), `note` |
 | Subscription | `:sync` | `provider`, `subscription_id`, `tenant` |
 | Subscription | `:cancel` (update) | `at`: `:period_end` (default) or `:now` |
 | Subscription | `:resume` (update) | none |

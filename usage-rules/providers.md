@@ -23,6 +23,8 @@ end
     `:checkout_id`; without it `MishkaPay.return_checkout_id/2` answers `Errors.Unsupported`);
   - `:embedded_checkout`: no callback; `checkout/2` also takes `ui_mode: :embedded`;
   - `:capture`: `capture_payment/3`, `cancel_payment/2`; `checkout/2` also takes `capture: :manual`;
+  - `:by_hand`: `mark_paid/2`, `cancel_payment/3`; for payments a person settles, never reached by a
+    webhook or a buyer's return; keep who did it and when;
   - `:expire`: `expire_checkout/2`;
   - `:payment_list`: `list_payments/2`;
   - `:refund`: `refund/2`;
@@ -110,6 +112,9 @@ end
   - `:webhook`: `verify_webhook/3`.
 - Every `list_*` callback takes the options keyword (`:limit`, `:after` and its filters) and
   answers one `MishkaPay.Page`; `:next` is the provider's own cursor.
+- `credential_fields/0` (optional) answers the `MishkaPay.Credentials.Field`s the provider needs, `[]`
+  for none, in the order a form shows them; labels and help through `MishkaPay.Messages`. Without it
+  `MishkaPay.credential_fields/1` answers a usual list.
 - A checkout option the provider cannot send (`discounts`, `locale`, `expires_at`...) is refused
   with `Errors.Unsupported`, never dropped.
 - Leave a capability out rather than half-implement it; Mishka Pay answers `Errors.Unsupported`.
@@ -117,7 +122,7 @@ end
   raw body; only `raw_request/2` answers the provider's decoded answer, which is its point.
 - Requests go through `MishkaPay.Client` (retries, idempotency keys, telemetry).
 - Use `MishkaPay.ProviderKit` for the refund rule (`refund_key/2`, `refundable/3`), idempotency
-  keys and `invalid/2`; do not copy them.
+  keys, `refuse_options/3` and `invalid/2`; do not copy them.
 - Check ids by shape before they reach a URL path; refuse what the provider cannot do before any
   request.
 - Test with a stand-in that answers in the provider's shapes, and `use MishkaPay.ProviderCase`.
