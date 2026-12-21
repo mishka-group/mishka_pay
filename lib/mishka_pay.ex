@@ -368,6 +368,21 @@ defmodule MishkaPay do
     )
   end
 
+  @doc """
+  The fields of the keys provider `provider` needs, each a `MishkaPay.Credentials.Field` with its
+  label, help, whether it is secret and required, and test or live, in the caller's locale: what a
+  settings page draws its form from, for any installed provider, offered or not. A provider that
+  needs no key answers `[]`. No key is read and nothing is asked of the provider.
+
+      {:ok, fields} = MishkaPay.credential_fields("stripe")
+      keys = MishkaPay.Credentials.from_fields(fields, params)
+  """
+  @spec credential_fields(String.t()) ::
+          {:ok, [Credentials.Field.t()]} | {:error, Splode.Error.t()}
+  def credential_fields(provider) when is_binary(provider) do
+    with {:ok, module} <- Provider.installed(provider), do: {:ok, Credentials.fields(module)}
+  end
+
   # A confirm's return URL follows the rule of a checkout's pages.
   defp confirm_opts(opts) do
     case MishkaPay.Checkout.return_url(:return_url, opts[:return_url]) do

@@ -99,6 +99,7 @@ defmodule MishkaPay.Providers.PayPal do
     capabilities: [:checkout, :refund, :subscription, :plan_price_update, :webhook, :raw_request]
 
   alias MishkaPay.{Checkout, Client, Errors, Messages, Page, Plan, Price, ProviderKit, Refund}
+  alias MishkaPay.Credentials.Field
   alias MishkaPay.Helpers.TokenCache
   alias MishkaPay.Providers.PayPal.Mapper
 
@@ -110,12 +111,49 @@ defmodule MishkaPay.Providers.PayPal do
 
   @signature_headers ~w(paypal-auth-algo paypal-cert-url paypal-transmission-id paypal-transmission-sig paypal-transmission-time)
 
+  # Checkout options this adapter does not send yet are refused, never left out.
+  @options [
+    discounts: "discounts",
+    allow_promotion_codes: "promotion codes",
+    automatic_tax: "automatic tax",
+    customer_creation: "customer creation",
+    locale: "a page language",
+    payment_methods: "chosen payment methods",
+    expires_at: "an expiry",
+    billing_address: "billing address collection",
+    tax_id_collection: "tax id collection",
+    invoice: "an invoice"
+  ]
+
+  @impl MishkaPay.Provider
+  def credential_fields do
+    [
+      %Field{
+        key: :publishable_key,
+        label: Messages.text(:paypal_client_id),
+        help: Messages.text(:paypal_client_id_help),
+        required: true
+      },
+      %Field{
+        key: :secret_key,
+        label: Messages.text(:paypal_secret),
+        help: Messages.text(:paypal_secret_help),
+        secret: true,
+        required: true
+      },
+      %Field{
+        key: :webhook_secret,
+        label: Messages.text(:paypal_webhook_id),
+        help: Messages.text(:paypal_webhook_id_help)
+      }
+    ]
+  end
+
   @impl MishkaPay.Provider
   def checkout(%Checkout{mode: :subscription} = checkout, keys) do
     with :ok <- no_merchant(checkout),
          :ok <- custom_id_fits(checkout),
-         :ok <- no_options(checkout),
-         :ok <- named_prices(checkout.items),
+         :ok <- ProviderKit.refuse_options("paypal", checkout, @options),
          :ok <- currencies(checkout.items, :checkout),
          {:ok, price} <- one_plan(checkout.items),
          {:ok, product} <-
@@ -147,8 +185,7 @@ defmodule MishkaPay.Providers.PayPal do
   def checkout(%Checkout{} = checkout, keys) do
     with :ok <- no_merchant(checkout),
          :ok <- custom_id_fits(checkout),
-         :ok <- no_options(checkout),
-         :ok <- named_prices(checkout.items),
+         :ok <- ProviderKit.refuse_options("paypal", checkout, @options),
          :ok <- currencies(checkout.items, :checkout),
          params = Mapper.order_params(checkout),
          {:ok, order} <-
@@ -592,50 +629,6 @@ defmodule MishkaPay.Providers.PayPal do
         error -> {:halt, error}
       end
     end)
-  end
-
-  # Checkout options this adapter does not send yet are refused, never left out.
-  @options [
-    discounts: "discounts",
-    allow_promotion_codes: "promotion codes",
-    automatic_tax: "automatic tax",
-    customer_creation: "customer creation",
-    locale: "a page language",
-    payment_methods: "chosen payment methods",
-    expires_at: "an expiry",
-    billing_address: "billing address collection",
-    tax_id_collection: "tax id collection",
-    invoice: "an invoice"
-  ]
-
-  defp no_options(checkout) do
-    case Enum.find(@options, fn {field, _label} -> set?(Map.get(checkout, field)) end) do
-      nil -> no_tax_behavior(checkout.items)
-      {_field, label} -> unsupported("checkout with #{label}")
-    end
-  end
-
-  # A tax behavior says only how a line's own `:tax_percentage` applies; PayPal counts no tax.
-  defp no_tax_behavior(items) do
-    cond do
-      Enum.any?(items, &(not is_nil(&1.tax_behavior) and is_nil(&1.tax_percentage))) ->
-        unsupported("checkout with a tax behavior")
-
-      Enum.any?(items, &set?(&1.tax_rate_ids)) ->
-        unsupported("checkout with tax rates")
-
-      true ->
-        :ok
-    end
-  end
-
-  defp set?(value), do: value not in [nil, false, []]
-
-  defp named_prices(items) do
-    case Enum.any?(items, &is_binary(&1.id)) do
-      false -> :ok
-      true -> unsupported("checkout by a provider price id")
-    end
   end
 
   defp currencies(items, operation) do

@@ -301,6 +301,7 @@ defmodule MishkaPay.Providers.Stripe do
     Subscription
   }
 
+  alias MishkaPay.Credentials.Field
   alias MishkaPay.Helpers.{Choice, TokenCache}
   alias MishkaPay.Providers.Stripe.Mapper
 
@@ -610,6 +611,32 @@ defmodule MishkaPay.Providers.Stripe do
       {:error, _unreachable} = error -> error
       _other -> {:error, Errors.Rejected.exception(provider: "stripe", code: "spec_unreadable")}
     end
+  end
+
+  @impl MishkaPay.Provider
+  def credential_fields do
+    [
+      %Field{
+        key: :secret_key,
+        label: Messages.text(:field_secret_key),
+        help: Messages.text(:stripe_secret_key_help),
+        secret: true,
+        required: true,
+        prefixes: %{test: ["sk_test_", "rk_test_"], live: ["sk_live_", "rk_live_"]}
+      },
+      %Field{
+        key: :publishable_key,
+        label: Messages.text(:field_publishable_key),
+        help: Messages.text(:stripe_publishable_key_help),
+        prefixes: %{test: ["pk_test_"], live: ["pk_live_"]}
+      },
+      %Field{
+        key: :webhook_secret,
+        label: Messages.text(:field_webhook_secret),
+        help: Messages.text(:stripe_webhook_secret_help),
+        secret: true
+      }
+    ]
   end
 
   @impl MishkaPay.Provider

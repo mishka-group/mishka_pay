@@ -6,9 +6,13 @@ defmodule MishkaPay.CredentialsTest do
   # The credentials event is compiled once for the whole node.
   use ExUnit.Case, async: false
 
+  doctest MishkaPay.Credentials
+
   alias GuardedStruct.Errors.Validation
   alias MishkaPay.{Credentials, Errors}
-  alias MishkaPay.Support.{FallbackKeys, SiteKeys}
+  alias MishkaPay.Credentials.Field
+  alias MishkaPay.Providers.{Offline, PayPal, Stripe}
+  alias MishkaPay.Support.{Acme, FallbackKeys, SiteKeys}
 
   test "with no plugin answering, the keys are missing" do
     assert {:error, %Errors.MissingCredentials{provider: "acme", tenant: "site-a"} = error} =
