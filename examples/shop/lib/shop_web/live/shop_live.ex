@@ -558,7 +558,12 @@ defmodule ShopWeb.ShopLive do
         refund_form={@refund_form}
       />
 
-      <.live_component module={ShopWeb.PayByHandComponent} id="by-hand" tenant={@tenant} />
+      <.live_component
+        module={ShopWeb.PayByHandComponent}
+        id="by-hand"
+        tenant={@tenant}
+        member={@member}
+      />
 
       <.live_component module={ShopWeb.SubscriptionsComponent} id="subscriptions" tenant={@tenant} />
 

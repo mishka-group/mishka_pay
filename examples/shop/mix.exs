@@ -74,6 +74,7 @@ defmodule Shop.MixProject do
       {:ash, "~> 3.37"},
       {:ash_postgres, "~> 2.15"},
       {:ash_oban, "~> 0.10.3"},
+      {:simple_sat, "~> 0.1"},
       {:sourceror, "~> 1.13", only: [:dev, :test]}
     ]
   end

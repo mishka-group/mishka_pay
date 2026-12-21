@@ -15,7 +15,7 @@ without leaning on text or layout.
 | **Providers**, **Site demo**, **Plugins** | `MishkaPay.Provider.all/0`; the site's keys and settings from `MishkaPay.Credentials.fetch/2` (never a key); every plugin on Mishka Pay's events |
 | **Pay with**: Stripe or PayPal (PayPal needs its sandbox keys) | the checkout through the chosen provider; under PayPal, **Tax, percent of the line** sends the seller's own tax (`tax_percentage`, added on top or, with "The price already holds it", `tax_behavior: :inclusive`) on each Order item with the Order's `tax_total`, or as a plan's tax, and the checkout read back shows it as its tax (Stripe refuses it: it takes Stripe Tax or tax rates) |
 | **Buy with Stripe** + options | `:start_checkout` for a product from the seeds: quantity 1 to 10, buyer email, merchant of record and metadata for this checkout |
-| **Paid by hand** | an order paid on delivery, by bank transfer or at pickup (`MishkaPay.Providers.Offline`, its payments in `Shop.Pay.OfflinePayment`, kind `:offline_payment`): it waits until a person records the money, whole or in parts with a receipt number (`:mark_paid`), cancels it (`:cancel`) or gives money back (`:refund`); the same receipt number counts once. Above it, the keys each provider needs (`MishkaPay.credential_fields/1`) |
+| **Pay without a card**, and `/staff` | a signed-in buyer orders cash on delivery, by bank transfer or at pickup (`MishkaPay.Providers.Offline`, its payments in `Shop.Pay.OfflinePayment`, kind `:offline_payment`) and sees how the order stands. Staff settle it on their own page: money received, whole or in parts with a receipt number that counts once (`:mark_paid`), canceled (`:cancel`) or given back (`:refund`), under the policies of `Shop.Pay.Payment`. The same page lists the keys each provider needs (`MishkaPay.credential_fields/1`) |
 | Shop closed | the checkout gate (`Shop.Pay.Gate` on `mishka_pay:checkout:before`) refuses every checkout |
 | Back from Stripe, or canceled | `MishkaPay.fetch_checkout/3` reads the session, `:sync` keeps the payment at once |
 | **Payments**: totals, status filter, live | the stored rows with buyer, card and failure reason; webhook → inbox → job → sync → `mishka_pay:payment:changed` → the page |
@@ -68,6 +68,24 @@ mix phx.server
 
 The app reads `.env` itself; a variable set in the shell wins over the file. `mix setup` also runs
 the seeds (`priv/repo/seeds.exs`): the products and the site's settings.
+
+### Staff
+
+`/staff` is for the people of the shop. Put a code of your own in `.env`; without one nobody gets in:
+
+```bash
+STAFF_CODE=...
+```
+
+One code for everybody is the demo's stand-in, there to show the pattern around it. In a real host
+replace `ShopWeb.StaffController` and `Shop.Accounts.Staff` with your own login (a secret for each
+person, a limit on tries) and your own roles, and keep the rest: the signed-in person is the Ash actor,
+the resource's policies decide, a press asks again whether they still may, and who did it is the actor,
+never a value the page sends.
+
+The front page is a console for the developer who runs the demo on a sandbox: it refunds, cancels and
+changes settings for whoever opens it, with `authorize?: false`. Never put those parts on a page a buyer
+can open.
 
 ### PayPal
 

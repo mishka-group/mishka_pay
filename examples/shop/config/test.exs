@@ -39,6 +39,9 @@ config :phoenix_live_view,
 config :phoenix,
   sort_verified_routes_query_params: true
 
+# What a person types to sign in as staff (`Shop.Accounts.Staff`), for the tests alone.
+config :shop, staff_code: "staff-code-for-tests"
+
 # No queue polls the database in a test: a test's own sandbox owns it.
 config :shop, Oban, testing: :manual
 
