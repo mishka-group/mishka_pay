@@ -61,7 +61,7 @@ defmodule MyApp.Pay.Keys do
   def credentials("stripe", tenant) do
     case MyApp.Sites.payment_settings(tenant) do
       %{stripe_secret_key: key} = s when is_binary(key) ->
-        %{secret_key: key, webhook_secret: s.stripe_webhook_secret, mode: :test, refunds: :once}
+        %{tenant: s.site_id, secret_key: key, webhook_secret: s.stripe_webhook_secret, mode: :test}
 
       _no_keys ->
         nil
@@ -71,6 +71,13 @@ defmodule MyApp.Pay.Keys do
   def credentials(_provider, _tenant), do: nil
 end
 ```
+
+- Never answer for any name asked (`credentials("stripe", _tenant)` with one set of keys): the tenant
+  of a webhook is its path, which the signature does not cover. Unknown name: `nil`. One set of keys
+  for the project: match `nil` and answer `tenant: nil`.
+- `tenant` in the answer is whose the keys are, as looked up, never the asked name sent back. The
+  webhook's event carries it and the inbox keeps the event once for it. Left out, the event is kept
+  once per webhook secret, under the path's tenant.
 
 Keys fields: `secret_key` (required), `publishable_key`, `webhook_secret`, `webhook_secrets`
 (older secrets still accepted while a rolled one runs out, see `usage-rules/webhooks.md`), `mode` (`:test`
@@ -212,8 +219,8 @@ redirect(conn, external: checkout.url)
   `ex_money` `Money`. The amount may have at most the currency's own decimals.
 - **`reference`** is the host's own id for the sale (order id). It makes the idempotency key, so the
   same reference never opens two checkouts; it comes back on the payment. Always set it.
-- **`tenant`** is passed to every call in a multi-site project. A single-site project may leave it
-  `nil` and answer the same keys for every tenant.
+- **`tenant`** is passed to every call in a multi-site project. A single-site project leaves it
+  `nil`, and its keys plugin answers for `nil` alone.
 - A **subscription** is a checkout with `mode: :subscription`, items with `interval:` and an
   optional `trial_days:`. See `usage-rules/subscriptions.md`.
 - A **saved card** is a checkout with `mode: :setup` and a `currency:`, without items. It needs a

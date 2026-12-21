@@ -16,15 +16,33 @@ defmodule MishkaPay.Credentials do
         use MishkaPay.Credentials
 
         @impl MishkaPay.Credentials
-        def credentials("stripe", _tenant),
-          do: %{secret_key: System.fetch_env!("STRIPE_SECRET_KEY"), mode: :live}
+        def credentials("stripe", nil),
+          do: %{secret_key: System.fetch_env!("STRIPE_SECRET_KEY"), mode: :live, tenant: nil}
 
         def credentials(_provider, _tenant), do: nil
       end
 
-  Supervise it like any other plugin. A project with one site answers the same keys for every
-  tenant; a multi-site one reads the tenant's own. When several plugins listen, the first one that
-  answers wins, in the order of their `:priority` (50 by default).
+  Supervise it like any other plugin. A project with one site calls without a tenant and answers
+  `nil` for every other, as above; a multi-site one reads the tenant's own. When several plugins
+  listen, the first one that answers wins, in the order of their `:priority` (50 by default).
+
+  ## Whose keys they are
+
+  A webhook's tenant is what its path says, and the signature does not cover the path. So answer
+  only for a tenant that is really there, `nil` for any other name, and say in the answer whose the
+  keys are:
+
+      def credentials("stripe", site_id) do
+        with %{} = site <- MyApp.Sites.get(site_id),
+             do: %{secret_key: site.stripe_key, webhook_secret: site.stripe_hook, tenant: site.id}
+      end
+
+  `:tenant` is the one owner of these keys, whatever name asked for them; `nil` when one set serves
+  the whole project. A webhook's event then carries that tenant, not the path's
+  (`MishkaPay.Event`), and is kept once for it. Answer it only as looked up, never the asked name
+  sent back. Without `:tenant` the event keeps the path's, and is kept once for the webhook secret
+  that signed it (`keys_owner/1`): keys that answer to many names still take one event once, and
+  tenants with an endpoint and a secret of their own each take theirs.
 
   Besides keys, the answer carries the provider's settings for the tenant:
 
@@ -105,6 +123,7 @@ defmodule MishkaPay.Credentials do
       derives: "sanitize(trim) validate(not_nil_value, string, not_empty)"
 
     field :tenant, term()
+    dynamic_field :owner
 
     field :mode, :test | :live,
       default: :test,
@@ -252,13 +271,13 @@ defmodule MishkaPay.Credentials do
         "timeout is milliseconds (0 or more) or :infinity, got: #{inspect(other)}"
       )
 
-  # `:provider` and `:tenant` come from the call, whichever key form the answer used, and an
-  # `extra` given as nil takes its default.
+  # `:provider` and `:tenant` come from the call, whichever key form the answer used; the answer's
+  # own `:tenant` is the keys' owner. An `extra` given as nil takes its default.
   defp answer(%{credentials: %{} = keys}, provider, tenant) do
     keys
-    |> Map.drop([:provider, :tenant, "provider", "tenant"])
+    |> Map.drop([:provider, :tenant, :owner, "provider", "tenant", "owner"])
     |> Map.reject(fn {key, value} -> key in [:extra, "extra"] and is_nil(value) end)
-    |> Map.merge(%{provider: provider, tenant: tenant})
+    |> Map.merge(%{provider: provider, tenant: tenant, owner: owner(keys)})
     |> builder()
     |> Errors.from_builder()
   end
@@ -276,6 +295,45 @@ defmodule MishkaPay.Credentials do
          }
        ]}
     )
+  end
+
+  # What the answer says of whose keys they are; nil when it says nothing.
+  defp owner(%{tenant: tenant}), do: %{tenant: text(tenant)}
+  defp owner(%{"tenant" => tenant}), do: %{tenant: text(tenant)}
+  defp owner(_unsaid), do: nil
+
+  defp text(nil), do: nil
+  defp text(tenant), do: to_string(tenant)
+
+  @doc """
+  Whose an event checked with `keys` is: the `:tenant` it carries, and the `:keys_owner` it is kept
+  once for (`MishkaPay.Event`).
+
+  Keys that say their tenant own it by that name. Keys that say none own it by their webhook secret
+  (one provider endpoint has one; a hash of it, never the secret), so the same signed message sent to
+  another tenant's path is the same event; keys without one, by their secret key and account; keys
+  with neither, by the tenant asked for.
+  """
+  @spec keys_owner(t()) :: %{tenant: term(), keys_owner: String.t()}
+  def keys_owner(%__MODULE__{owner: %{tenant: tenant}}),
+    do: %{tenant: tenant, keys_owner: owner_named(tenant)}
+
+  def keys_owner(%__MODULE__{tenant: tenant} = keys) do
+    case {webhook_secrets(keys), keys.secret_key} do
+      {[_ | _] = secrets, _key} -> %{tenant: tenant, keys_owner: hashed(List.last(secrets))}
+      {[], nil} -> %{tenant: tenant, keys_owner: owner_named(tenant)}
+      {[], key} -> %{tenant: tenant, keys_owner: hashed({key, keys.account_id})}
+    end
+  end
+
+  @doc "The `:keys_owner` of an event that belongs to `tenant` by name."
+  @spec owner_named(term()) :: String.t()
+  def owner_named(nil), do: "all"
+  def owner_named(tenant), do: "tenant:" <> to_string(tenant)
+
+  defp hashed(material) do
+    digest = :crypto.hash(:sha256, :erlang.term_to_binary({"mishka_pay owner", material}))
+    "keys:" <> Base.url_encode64(digest, padding: false)
   end
 
   @doc """

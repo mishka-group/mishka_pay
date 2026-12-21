@@ -87,6 +87,7 @@ if Code.ensure_loaded?(Ash) do
       %Event{
         provider: record.provider,
         tenant: record.tenant,
+        keys_owner: record.keys_owner,
         id: record.event_id,
         type: record.type,
         object_id: record.object_id,

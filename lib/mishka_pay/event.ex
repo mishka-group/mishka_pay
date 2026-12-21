@@ -7,9 +7,14 @@ defmodule MishkaPay.Event do
   A provider's webhook message after its signature was checked, as `MishkaPay.Webhook` hands it
   to the `mishka_pay:webhook:received` listeners. A guarded_struct the provider fills in.
 
-    * `:provider`, `:tenant`: whose message, with whose keys it was checked.
+    * `:provider`, `:tenant`: whose message, with whose keys it was checked: the tenant the keys say
+      they are of (`MishkaPay.Credentials`), else the one the webhook's path named.
     * `:id`: the provider's event id (`evt_...` at Stripe). A provider may send one event more
-      than once: a listener keeps what it did by this id.
+      than once: a listener keeps what it did by `:provider`, `:keys_owner` and this id.
+    * `:keys_owner`: whose keys checked it, as text, the same for every path the same keys answer to
+      (`MishkaPay.Credentials.event_owner/1`). The signature does not cover the path, so never tell
+      two events apart by their `:tenant`. Left out of an event built by hand, its tenant is the
+      owner.
     * `:type`: the provider's own name for what happened, such as `"checkout.session.completed"`.
     * `:object_id`, `:object_type`: what it is about (`"pi_..."`, `"payment_intent"`); an
       entitlement summary has no id of its own.
@@ -42,6 +47,7 @@ defmodule MishkaPay.Event do
   guardedstruct authorized_fields: true do
     field :provider, String.t(), enforce: true, derives: "validate(not_nil_value, string)"
     field :tenant, term()
+    field :keys_owner, String.t(), derives: "validate(string)"
     field :id, String.t(), enforce: true, derives: "validate(not_nil_value, string, not_empty)"
     field :type, String.t(), enforce: true, derives: "validate(not_nil_value, string, not_empty)"
     field :object_id, String.t(), derives: "validate(string)"

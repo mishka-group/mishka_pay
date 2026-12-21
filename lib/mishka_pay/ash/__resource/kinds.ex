@@ -138,6 +138,7 @@ if Code.ensure_loaded?(Ash) do
       [
         {:provider, :string, required()},
         {:tenant, :string, public()},
+        {:keys_owner, :string, [public?: false]},
         {:event_id, :string, required()},
         {:type, :string, required()},
         {:object_id, :string, public()},
@@ -352,11 +353,13 @@ if Code.ensure_loaded?(Ash) do
     end
 
     @doc """
-    The identity that keeps each provider object (or event) once. An event is kept once per tenant:
-    two tenants on one provider account each get their own copy of it, on their own webhook URL.
+    The identity that keeps each provider object (or event) once. An event is kept once per owner of
+    the keys that checked it (`MishkaPay.Event`, `:keys_owner`): two tenants on one provider account, each
+    with an endpoint of its own, each keep their copy, and one signed event sent to two paths of the
+    same keys is one row.
     """
     @spec identity(kind()) :: {atom(), [atom()]}
-    def identity(:inbox), do: {:provider_event, [:provider, :tenant, :event_id]}
+    def identity(:inbox), do: {:provider_event, [:provider, :keys_owner, :event_id]}
     def identity(:payment), do: {:provider_payment, [:provider, :provider_id]}
     def identity(:subscription), do: {:provider_subscription, [:provider, :provider_id]}
     def identity(:customer), do: {:provider_customer, [:provider, :provider_id]}

@@ -35,12 +35,12 @@ defmodule MishkaPay.Ash.InboxTest do
     :ok
   end
 
-  defp deliver(changes, path \\ "/pay/webhooks/stripe/site-a") do
+  defp deliver(changes, path \\ "/pay/webhooks/stripe/site-a", secret \\ @secret) do
     body = @event |> Map.merge(changes) |> JSON.encode!()
     time = System.system_time(:second)
 
     conn(:post, path, body)
-    |> put_req_header("stripe-signature", "t=#{time},v1=#{Stripe.signature(body, time, @secret)}")
+    |> put_req_header("stripe-signature", "t=#{time},v1=#{Stripe.signature(body, time, secret)}")
     |> Webhook.call(@opts)
   end
 
@@ -67,7 +67,9 @@ defmodule MishkaPay.Ash.InboxTest do
   test "Mishka Pay's listeners of a domain include the inbox's answer listener and the rejection counter" do
     listeners = MishkaPay.Ash.listeners(MishkaPay.Support.Domain)
     assert Inbox in listeners and InboxAnswer in listeners and Rejections in listeners
-    assert MishkaPay.Ash.Resource.Info.listeners(WebhookEvent) == [Inbox, InboxAnswer]
+
+    assert MishkaPay.Ash.Resource.Info.listeners(WebhookEvent) ==
+             [Inbox, InboxAnswer, WebhookEvent.MishkaPayChangesListener]
   end
 
   test "refused messages are counted per provider, site, reason and day, and never stored" do
@@ -122,44 +124,98 @@ defmodule MishkaPay.Ash.InboxTest do
     assert_enqueued(worker: WebhookEvent.MishkaPayWorker)
   end
 
-  test "two sites on one provider account each keep and work their own copy of an event" do
+  defp put_keys(keys, tenant),
+    do: MishkaPay.Test.put_keys("stripe", Map.merge(%{secret_key: "sk_test_a"}, keys), tenant)
+
+  defp tenants, do: stored() |> Enum.map(& &1.tenant) |> Enum.sort()
+
+  test "sites on one provider account, each with its own endpoint, each work their own copy" do
     MishkaPay.Test.start_plugin!(EventWorker)
-    MishkaPay.Test.start_plugin!(InboxAnswer)
+    put_keys(%{webhook_secret: "whsec_b"}, "site-b")
+    put_keys(%{webhook_secret: "whsec_main", tenant: nil}, nil)
 
-    for tenant <- ["site-b", nil],
-        do:
-          MishkaPay.Test.put_keys(
-            "stripe",
-            %{secret_key: "sk_test_a", webhook_secret: @secret},
-            tenant
-          )
-
-    paths = [
-      "/pay/webhooks/stripe/site-a",
-      "/pay/webhooks/stripe/site-b",
-      "/pay/webhooks/stripe"
+    sent = [
+      {"/pay/webhooks/stripe/site-a", @secret},
+      {"/pay/webhooks/stripe/site-b", "whsec_b"},
+      {"/pay/webhooks/stripe", "whsec_main"}
     ]
 
-    for path <- paths ++ paths,
-        do: assert(deliver(%{"id" => "evt_shared"}, path).status == 200)
+    for {path, secret} <- sent ++ sent,
+        do: assert(deliver(%{"id" => "evt_shared"}, path, secret).status == 200)
 
-    assert stored() |> Enum.map(& &1.tenant) |> Enum.sort() == [nil, "site-a", "site-b"]
-    assert Enum.all?(stored(), &(&1.answer_status == 200))
-
+    assert tenants() == [nil, "site-a", "site-b"]
     assert %{success: 3, failure: 0} = work()
 
     for tenant <- [nil, "site-a", "site-b"],
         do: assert_received({:processing, %Event{id: "evt_shared", tenant: ^tenant}})
   end
 
+  test "a signed event sent to other paths of the same keys is worked once" do
+    MishkaPay.Test.start_plugin!(EventWorker)
+    put_keys(%{webhook_secret: @secret}, :any)
+
+    for path <- ["site-a", "site-b", "anything"],
+        do: assert(deliver(%{"id" => "evt_a"}, "/pay/webhooks/stripe/" <> path).status == 200)
+
+    assert tenants() == ["site-a"]
+    assert %{success: 1, failure: 0} = work()
+  end
+
+  test "keys that say whose they are give the event that tenant, whatever the path says" do
+    MishkaPay.Test.start_plugin!(EventWorker)
+    put_keys(%{webhook_secret: "whsec_main", tenant: nil}, :any)
+
+    for path <- ["", "/site-b", "/anything"],
+        do:
+          assert(
+            deliver(%{"id" => "evt_a"}, "/pay/webhooks/stripe" <> path, "whsec_main").status ==
+              200
+          )
+
+    assert tenants() == [nil]
+    assert %{success: 1, failure: 0} = work()
+    assert_received {:processing, %Event{id: "evt_a", tenant: nil, keys_owner: "all"}}
+  end
+
+  @tag :capture_log
+  test "a path naming a tenant without keys is refused and keeps nothing" do
+    assert deliver(%{"id" => "evt_a"}, "/pay/webhooks/stripe/nobody").status == 400
+    assert stored() == []
+  end
+
+  test "the same event sent to two paths at the same time is one row, worked once" do
+    MishkaPay.Test.start_plugin!(EventWorker)
+    put_keys(%{webhook_secret: @secret}, :any)
+
+    statuses =
+      ["site-a", "site-b", "site-a", "site-b"]
+      |> Task.async_stream(
+        &deliver(%{"id" => "evt_race"}, "/pay/webhooks/stripe/" <> &1).status,
+        max_concurrency: 4
+      )
+      |> Enum.map(fn {:ok, status} -> status end)
+
+    assert statuses == [200, 200, 200, 200]
+    assert [_one] = stored()
+    assert %{failure: 0} = work()
+    assert_received {:processing, %Event{id: "evt_race"}}
+    refute_received {:processing, %Event{id: "evt_race"}}
+  end
+
+  test "an event kept before its site's webhook secret was replaced is not kept again" do
+    assert deliver(%{"id" => "evt_a"}).status == 200
+    put_keys(%{webhook_secret: "whsec_new"}, "site-a")
+
+    assert deliver(%{"id" => "evt_a"}, "/pay/webhooks/stripe/site-a", "whsec_new").status == 200
+    assert [_one] = stored()
+  end
+
   test "an answer time is written on its own site's copy of an event only" do
     for tenant <- ["site-a", "site-b", nil] do
-      Ash.create!(
-        WebhookEvent,
-        %{provider: "stripe", tenant: tenant, event_id: "evt_one", type: "x.y"},
-        action: :receive,
-        authorize?: false
-      )
+      event = %Event{provider: "stripe", tenant: tenant, id: "evt_one", type: "x.y"}
+
+      assert %{failed: nil} =
+               MishkaPay.Ash.Inbox.Listener.store(WebhookEvent, event, %{failed: nil})
     end
 
     for {tenant, ms} <- [{"site-b", 7}, {nil, 9}] do

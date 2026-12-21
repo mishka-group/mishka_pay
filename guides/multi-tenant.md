@@ -20,8 +20,10 @@ in `test_helper.exs` give the keys table and wait for Stripe to register.
    `MishkaPay.fetch_payment/3`...).
 3. **Webhooks per site.** Each site's Stripe endpoint is `/pay/webhooks/stripe/<site id>`; the
    signature is checked with that site's `webhook_secret`, and the event carries the site. The
-   inbox keeps each event once **per site**: sites that share one provider account each get every
-   event of that account on their own URL, and none takes the place of another's copy.
+   inbox keeps each event once for the site the keys say they are of (`tenant:` in the keys
+   plugin's answer), or, when they do not say, once per webhook secret. So sites that share one
+   provider account, each with an endpoint and a secret of its own, each get every event, and one
+   signed message sent to another site's URL is never worked twice.
 4. **Ash multitenancy.** Your Mishka Pay resources may use Ash multitenancy on your own attribute:
 
    ```elixir

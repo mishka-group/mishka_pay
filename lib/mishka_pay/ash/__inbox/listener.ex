@@ -38,11 +38,53 @@ if Code.ensure_loaded?(Ash) do
       end
     end
 
+    require Ash.Query
+
+    @doc """
+    The query of the row `event` is kept in: its owner's, or one its tenant has kept under another
+    owner, from before a webhook secret was replaced or before rows had an owner.
+    """
+    @spec row(module(), MishkaPay.Event.t()) :: Ash.Query.t()
+    def row(resource, event) do
+      owner = owner(event)
+      named = Ash.Query.filter(resource, provider == ^event.provider and event_id == ^event.id)
+
+      case text(event.tenant) do
+        nil -> Ash.Query.filter(named, keys_owner == ^owner or is_nil(tenant))
+        tenant -> Ash.Query.filter(named, keys_owner == ^owner or tenant == ^tenant)
+      end
+    end
+
     @doc false
     def store(resource, event, state) do
+      owner = owner(event)
+
+      kept_under_another =
+        resource
+        |> row(event)
+        |> Ash.Query.filter(is_nil(keys_owner) or keys_owner != ^owner)
+        |> Ash.exists(authorize?: false)
+
+      case kept_under_another do
+        {:ok, true} -> state
+        {:ok, false} -> keep(resource, event, owner, state)
+        {:error, error} -> %{state | failed: MishkaPay.Ash.message(error)}
+      end
+    end
+
+    defp owner(%MishkaPay.Event{keys_owner: nil, tenant: tenant}),
+      do: MishkaPay.Credentials.owner_named(tenant)
+
+    defp owner(%MishkaPay.Event{keys_owner: owner}), do: owner
+
+    defp text(nil), do: nil
+    defp text(tenant), do: to_string(tenant)
+
+    defp keep(resource, event, owner, state) do
       attrs = %{
         provider: event.provider,
-        tenant: event.tenant && to_string(event.tenant),
+        tenant: text(event.tenant),
+        keys_owner: owner,
         event_id: event.id,
         type: event.type,
         object_id: event.object_id,

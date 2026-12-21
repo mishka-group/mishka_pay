@@ -2,7 +2,8 @@
 
 ## 0.0.5
 
-- Inbox: an event is kept once per site instead of once per provider account, so two sites on one account no longer swallow each other's events. The `:provider_event` identity now holds the tenant: run `mix ash.codegen` and migrate (every row kept so far fits it)
+- Inbox: an event is kept once per owner of the keys that checked it, instead of once per provider account, so two sites on one account, each with its own endpoint and webhook secret, no longer swallow each other's events. The `:provider_event` identity now holds the new `:keys_owner`: run `mix ash.codegen` and migrate (every row kept so far fits it)
+- Keys: a plugin's answer may say whose the keys are (`tenant:`, `nil` for one set of keys), and a webhook's event carries that tenant instead of the path's. A signature does not cover the path, so one signed message sent to another path of the same keys is one event, also when the plugin does not say. The one-site example and `mix mishka_pay.install` no longer answer the same keys for every name: change `credentials("stripe", _tenant)` to `credentials("stripe", nil)`
 
 ## 0.0.4
 

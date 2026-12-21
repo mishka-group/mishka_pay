@@ -192,4 +192,76 @@ defmodule MishkaPay.CredentialsTest do
     assert {:error, %Errors.MissingCredentials{reason: :raised}} =
              Credentials.fetch("acme", "site-boom")
   end
+
+  describe "whose the keys are" do
+    defp owned(keys, tenant) do
+      MishkaPay.Test.put_keys("acme", Map.merge(%{secret_key: "sk_test_a"}, keys), tenant)
+      {:ok, keys} = Credentials.fetch("acme", tenant)
+      Credentials.keys_owner(keys)
+    end
+
+    test "the tenant the answer names owns them, and the call's tenant stays on the keys" do
+      assert owned(%{tenant: 42}, "a-name") == %{tenant: "42", keys_owner: "tenant:42"}
+      assert owned(%{"tenant" => nil}, "b-name") == %{tenant: nil, keys_owner: "all"}
+      assert {:ok, %{tenant: "a-name"}} = Credentials.fetch("acme", "a-name")
+    end
+
+    test "unsaid, the webhook secret owns them, never shown, and a new one changes it later" do
+      a = owned(%{webhook_secret: "whsec_a"}, "a")
+      b = owned(%{webhook_secret: "whsec_a"}, "b")
+      other = owned(%{webhook_secret: "whsec_other"}, "c")
+      rolling = owned(%{webhook_secret: "whsec_new", webhook_secrets: ["whsec_a"]}, "d")
+
+      assert a.keys_owner == b.keys_owner
+      assert {a.tenant, b.tenant} == {"a", "b"}
+      assert a.keys_owner == rolling.keys_owner
+      refute a.keys_owner == other.keys_owner
+      refute a.keys_owner =~ "whsec"
+    end
+  end
+
+  describe "the form of a provider's keys" do
+    test "a provider says its fields, and one that does not gets the usual ones" do
+      assert [%Field{key: :secret_key, secret: true, required: true, label: label} | _rest] =
+               Credentials.fields(Stripe)
+
+      assert label == "Secret key"
+
+      assert for(field <- Credentials.fields(PayPal), field.required, do: field.key) ==
+               [:publishable_key, :secret_key]
+
+      assert Credentials.fields(Offline) == []
+      assert [%Field{key: :secret_key, required: true} | _usual] = Credentials.fields(Acme)
+    end
+
+    test "a field tells a test key from a live one" do
+      [secret | _rest] = Credentials.fields(Stripe)
+
+      assert Field.mode_of(secret, "sk_test_1") == :test
+      assert Field.mode_of(secret, " rk_live_1") == :live
+      assert Field.mode_of(secret, "whatever") == nil
+      assert Field.mode_of(secret, nil) == nil
+    end
+
+    test "what the form took becomes the keys, without empty and unknown ones" do
+      values = %{"secret_key" => " sk_test_1 ", "publishable_key" => "", "admin" => "x"}
+
+      assert Credentials.from_fields(Credentials.fields(Stripe), values) == %{
+               secret_key: "sk_test_1"
+             }
+    end
+
+    test "a host asks by the provider's id" do
+      MishkaPay.Test.start_plugin!(Acme)
+      assert {:ok, [%Field{key: :secret_key} | _usual]} = MishkaPay.credential_fields("acme")
+      assert {:error, %Errors.UnknownProvider{}} = MishkaPay.credential_fields("nope")
+    end
+
+    test "a provider that needs a secret key is refused without one" do
+      MishkaPay.Test.put_keys("acme", %{mode: :test}, "no-key")
+
+      assert {:error, %Errors.Invalid{errors: [%{field: :secret_key}]}} =
+               Credentials.fetch("acme", "no-key")
+    end
+  end
 end

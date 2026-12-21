@@ -2243,10 +2243,13 @@ defmodule MishkaPay do
           | {:error, Splode.Error.t()}
   def replay_events(provider, tenant \\ nil, opts) when is_binary(provider) do
     with {:ok, module} <- Provider.capable(provider, :event_list),
+         {:ok, keys} <- Credentials.fetch(provider, tenant),
          {:ok, events} <- replayed(provider, tenant, opts, handled(module)) do
+      owner = Credentials.keys_owner(keys)
+
       events
       |> Enum.reverse()
-      |> Enum.map(&{&1.id, MishkaPay.Webhook.deliver(%{&1 | tenant: tenant})})
+      |> Enum.map(&{&1.id, MishkaPay.Webhook.deliver(struct!(&1, owner))})
       |> Enum.reduce(%{delivered: 0, failed: []}, fn
         {_id, :ok}, acc -> %{acc | delivered: acc.delivered + 1}
         {id, {:error, reason}}, acc -> %{acc | failed: [{id, reason} | acc.failed]}
