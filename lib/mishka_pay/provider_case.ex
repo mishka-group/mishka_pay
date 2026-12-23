@@ -11,7 +11,9 @@ defmodule MishkaPay.ProviderCase do
       end
 
   It checks that the module implements every required callback of `MishkaPay.Provider`, that its
-  id, label and capabilities are valid, that each capability has its operations, that a webhook nobody signed is refused, and that once its plugin starts, `MishkaPay.Provider`
+  id, label and capabilities are valid, that each capability has its operations, that the fields of
+  its keys can be drawn as a form (`MishkaPay.Credentials.fields/1`), that a webhook nobody signed
+  is refused, and that once its plugin starts, `MishkaPay.Provider`
   finds it by its id (or lists it, when `offered?/0` keeps it out of the offered ones). Each stage
   of Mishka Pay adds the contract of its operations here, so a provider written today is checked
   against what tomorrow's calls expect.
@@ -22,7 +24,8 @@ defmodule MishkaPay.ProviderCase do
 
   import ExUnit.Assertions
 
-  alias MishkaPay.Provider
+  alias MishkaPay.{Credentials, Provider}
+  alias MishkaPay.Credentials.Field
 
   @doc false
   defmacro __using__(opts) do
@@ -40,6 +43,10 @@ defmodule MishkaPay.ProviderCase do
 
         test "declares a valid id, label and capabilities" do
           MishkaPay.ProviderCase.assert_declaration(@mishka_pay_provider)
+        end
+
+        test "says which keys it needs, so a host can draw their form" do
+          MishkaPay.ProviderCase.assert_credential_fields(@mishka_pay_provider)
         end
 
         test "with :webhook, refuses a message nobody signed instead of raising" do
@@ -94,6 +101,24 @@ defmodule MishkaPay.ProviderCase do
   end
 
   @doc false
+  def assert_credential_fields(provider) do
+    fields = Credentials.fields(provider)
+    names = Enum.map(fields, & &1.key)
+
+    assert names == Enum.uniq(names),
+           "#{inspect(provider)}.credential_fields/0 names a field twice: #{inspect(names)}"
+
+    for field <- fields do
+      assert {:ok, %Field{}} = field |> Map.from_struct() |> Field.builder()
+
+      placed? = field.extra or field.key in Credentials.keys()
+
+      assert placed?,
+             "#{inspect(field.key)} is not a field of MishkaPay.Credentials: set `extra: true`"
+    end
+  end
+
+  @doc false
   def assert_installed(provider) do
     assert Code.ensure_loaded?(provider) and function_exported?(provider, :child_spec, 1),
            "#{inspect(provider)} is not a plugin: `use MishkaPay.Provider` makes it one"
@@ -112,7 +137,7 @@ defmodule MishkaPay.ProviderCase do
     case :webhook in provider.capabilities() do
       true ->
         {:ok, keys} =
-          MishkaPay.Credentials.builder(%{
+          Credentials.builder(%{
             provider: provider.id(),
             secret_key: "sk_contract",
             webhook_secret: "whsec_contract"

@@ -25,8 +25,8 @@ defmodule MishkaPay.PubSub do
       def handle_info({:mishka_pay, :payment, %{payment: payment, record: row}}, socket), do: ...
 
   The message is `{:mishka_pay, kind, changed}`: `kind` is `:payment`, `:subscription`,
-  `:customer`, `:dispute`, `:invoice`, `:product`, `:price`, `:coupon`, `:promotion_code` or
-  `:payment_link`, `changed` is what the event carried (the provider's struct under the
+  `:customer`, `:dispute`, `:refund`, `:payout`, `:invoice`, `:product`, `:price`, `:coupon`,
+  `:promotion_code` or `:payment_link`, `changed` is what the event carried (the provider's struct under the
   kind's name, and the stored `:record`).
 
   Options:
@@ -42,6 +42,8 @@ defmodule MishkaPay.PubSub do
     :subscription,
     :customer,
     :dispute,
+    :refund,
+    :payout,
     :invoice,
     :product,
     :price,
@@ -76,6 +78,8 @@ defmodule MishkaPay.PubSub do
   def event(:subscription), do: MishkaPay.Events.subscription_changed()
   def event(:customer), do: MishkaPay.Events.customer_changed()
   def event(:dispute), do: MishkaPay.Events.dispute_changed()
+  def event(:refund), do: MishkaPay.Events.refund_changed()
+  def event(:payout), do: MishkaPay.Events.payout_changed()
   def event(kind), do: MishkaPay.Events.changed(kind)
 
   @doc false

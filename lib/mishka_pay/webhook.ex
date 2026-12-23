@@ -21,6 +21,11 @@ defmodule MishkaPay.Webhook do
   `POST /pay/webhooks/stripe/<tenant>` for one tenant's keys (`MishkaPay.Credentials`): give each
   site's endpoint that URL in the provider's dashboard. Every other request passes through.
 
+  The signature proves who sent the body, not which path it was sent to. The path only says whose
+  keys to check with: a tenant the keys plugin does not know is refused, the event carries the
+  tenant the keys say they are of, and one signed event sent to two paths that the same keys answer
+  to is one event (`MishkaPay.Credentials`, "Whose keys they are").
+
   Mounted with `forward` in a router instead, the parsers have read the body already: keep a copy
   with `body_reader: {MishkaPay.Webhook, :read_body, ["/pay/webhooks"]}` in `Plug.Parsers`.
 
@@ -191,11 +196,11 @@ defmodule MishkaPay.Webhook do
 
     case checked(conn, provider, tenant) do
       {:ok, event, conn} ->
-        event = %{event | tenant: tenant, received_at: answer.received_at}
+        event = %{event | received_at: answer.received_at}
         status = delivered(event)
         outcome = outcome(status)
-        extra = %{outcome: outcome, tenant: tenant, type: event.type, id: event.id}
-        named = %{provider: provider, tenant: tenant, event: event, outcome: outcome}
+        extra = %{outcome: outcome, tenant: event.tenant, type: event.type, id: event.id}
+        named = %{provider: provider, tenant: event.tenant, event: event, outcome: outcome}
         {conn, status, extra, Map.merge(answer, named)}
 
       {:error, :too_large, %Plug.Conn{} = conn} ->
@@ -216,9 +221,11 @@ defmodule MishkaPay.Webhook do
     with {:ok, module} <- capable(provider),
          {:ok, payload, conn} <- raw_body(conn, provider),
          {:ok, keys} <- keys(provider, tenant) do
+      owner = Credentials.keys_owner(keys)
+
       case module.verify_webhook(payload, conn.req_headers, keys) do
-        {:ok, event} -> {:ok, event, conn}
-        {:error, error} -> {:error, error, %{provider: provider, tenant: tenant}}
+        {:ok, event} -> {:ok, struct!(event, owner), conn}
+        {:error, error} -> {:error, error, %{provider: provider, tenant: owner.tenant}}
       end
     end
   end
@@ -275,7 +282,8 @@ defmodule MishkaPay.Webhook do
   @doc """
   Hands a checked `MishkaPay.Event` to the `mishka_pay:webhook:received` listeners, as a webhook
   does: `:ok` when they took it, or `{:error, reason}`. `MishkaPay.replay_events/3` uses it for
-  events read back from the provider; the listeners keep each event once, by its id.
+  events read back from the provider; the listeners keep each event once,
+  by its id and `:keys_owner`.
   """
   @spec deliver(MishkaPay.Event.t()) :: :ok | {:error, term()}
   def deliver(%MishkaPay.Event{} = event) do

@@ -68,9 +68,8 @@ defmodule MishkaPay.Providers.Stripe do
       subscriptions and schedules, invoices, invoice items, credit notes, the portal, payments
       and promotion codes), and a path under `/v1/customers/:id` takes either (tax ids, payment
       methods, the customer balance). Usage reports and summaries, entitlements and tax
-      calculations take only a `cus_` id: Stripe takes no `customer_account` there yet. Managed
-      Payments sells to no customer account, so a checkout for one as the merchant of record is
-      refused. `create_tax_id/2`, `list_tax_ids/2` and `delete_tax_id/3` keep a customer's tax ids
+      calculations take only a `cus_` id: Stripe takes no `customer_account` there yet.
+      `create_tax_id/2`, `list_tax_ids/2` and `delete_tax_id/3` keep a customer's tax ids
       (`txi_...`); `portal_session/2` opens a
       billing portal session for one, with the portal configuration (`bpc_...`) it names;
       `create_portal_configuration/2`, `update_portal_configuration/2`,
@@ -301,6 +300,7 @@ defmodule MishkaPay.Providers.Stripe do
     Subscription
   }
 
+  alias MishkaPay.Credentials.Field
   alias MishkaPay.Helpers.{Choice, TokenCache}
   alias MishkaPay.Providers.Stripe.Mapper
 
@@ -347,9 +347,9 @@ defmodule MishkaPay.Providers.Stripe do
     "charge.refunded" => [:payment],
     "charge.captured" => [:payment],
     "charge.expired" => [:payment],
-    "refund.created" => [:payment],
-    "refund.updated" => [:payment],
-    "refund.failed" => [:payment],
+    "refund.created" => [:payment, :refund],
+    "refund.updated" => [:payment, :refund],
+    "refund.failed" => [:payment, :refund],
     "charge.dispute.created" => [:payment, :dispute],
     "charge.dispute.updated" => [:payment, :dispute],
     "charge.dispute.closed" => [:payment, :dispute],
@@ -613,6 +613,32 @@ defmodule MishkaPay.Providers.Stripe do
   end
 
   @impl MishkaPay.Provider
+  def credential_fields do
+    [
+      %Field{
+        key: :secret_key,
+        label: Messages.text(:field_secret_key),
+        help: Messages.text(:stripe_secret_key_help),
+        secret: true,
+        required: true,
+        prefixes: %{test: ["sk_test_", "rk_test_"], live: ["sk_live_", "rk_live_"]}
+      },
+      %Field{
+        key: :publishable_key,
+        label: Messages.text(:field_publishable_key),
+        help: Messages.text(:stripe_publishable_key_help),
+        prefixes: %{test: ["pk_test_"], live: ["pk_live_"]}
+      },
+      %Field{
+        key: :webhook_secret,
+        label: Messages.text(:field_webhook_secret),
+        help: Messages.text(:stripe_webhook_secret_help),
+        secret: true
+      }
+    ]
+  end
+
+  @impl MishkaPay.Provider
   def checkout(%Checkout{} = checkout, keys) do
     with :ok <- currencies(checkout.items),
          :ok <- catalog_currencies(checkout.items),
@@ -625,7 +651,6 @@ defmodule MishkaPay.Providers.Stripe do
          :ok <- billing_fits(checkout, keys),
          :ok <- shipping_rates(checkout.shipping_rates),
          :ok <- for_seller(checkout),
-         :ok <- buyer_fits(checkout, keys),
          params = Mapper.checkout_params(checkout, keys),
          {:ok, session} <-
            request(:post, "/v1/checkout/sessions", params, keys,
@@ -655,21 +680,6 @@ defmodule MishkaPay.Providers.Stripe do
   end
 
   defp held(_checkout, _keys), do: :ok
-
-  # Stripe sells as the merchant of record (Managed Payments) to no customer account: it answers
-  # such a checkout as if the account did not exist. A setup turns Managed Payments off itself.
-  defp buyer_fits(%Checkout{mode: mode, customer: %{id: "acct_" <> _}} = checkout, keys)
-       when mode != :setup do
-    case Mapper.merchant_of_record(checkout, keys) do
-      true ->
-        invalid(:customer, Messages.text(:merchant_of_record_off, param: "customer_account"))
-
-      _off_or_default ->
-        :ok
-    end
-  end
-
-  defp buyer_fits(_checkout, _keys), do: :ok
 
   # Proration discounts go only with the flexible billing mode, the tenant's own mode included.
   defp billing_fits(%{proration_discounts: discounts} = choice, keys)

@@ -44,7 +44,7 @@ defmodule ShopWeb.CreditNotesComponent do
     do: {:noreply, assign(socket, form: params, preview: nil, reference: nil)}
 
   def handle_event("submit", %{"do" => "preview"} = params, socket) do
-    reference = "credit-#{socket.assigns.bill.id}-#{System.unique_integer([:positive])}"
+    reference = "credit-#{socket.assigns.bill.id}-#{Ash.UUID.generate()}"
     attrs = attrs(params, socket.assigns)
 
     case MishkaPay.preview_credit_note(attrs) do

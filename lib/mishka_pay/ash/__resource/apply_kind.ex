@@ -33,6 +33,7 @@ if Code.ensure_loaded?(Ash) do
       with {:ok, kind} <- kind(dsl, module),
            {:ok, actions} <- actions(dsl, kind, module),
            :ok <- oban(dsl, kind, module),
+           :ok <- locks(dsl, kind, module),
            {:ok, tenant_from} <- tenant_from(dsl, kind, module) do
         announce? = Info.mishka_pay_announce?(dsl)
 
@@ -58,12 +59,13 @@ if Code.ensure_loaded?(Ash) do
         |> each(chosen, fn dsl, {name, type, opts} ->
           Builder.add_new_action(dsl, type, name, opts)
         end)
-        |> interfaces(Info.mishka_pay_code_interface?(dsl), actions)
+        |> interfaces(Info.mishka_pay_code_interface?(dsl) and kind != :offline_payment, actions)
         |> tenant_change(tenant_from)
         |> trigger(kind, module)
         |> forget(kind, module, Info.mishka_pay_keep_events_for!(dsl))
         |> resync(kind, module, Info.mishka_pay_resync_after(dsl))
         |> listener(Info.mishka_pay_listen?(dsl), kind, module)
+        |> store(kind)
       end
     end
 
@@ -100,6 +102,12 @@ if Code.ensure_loaded?(Ash) do
           #{names(all)}.
           """)
 
+        {[], [_ | _]} when kind == :offline_payment ->
+          error(module, [:mishka_pay, :actions], """
+          An :offline_payment works only with all of its actions (#{names(all)}): the offline
+          provider keeps its payments with them. Leave `actions` out.
+          """)
+
         {[], [_ | _]} when kind == :inbox ->
           error(module, [:mishka_pay, :actions], """
           An :inbox works only with all of its actions (#{names(all)}): its trigger processes,
@@ -125,6 +133,48 @@ if Code.ensure_loaded?(Ash) do
     end
 
     defp oban(_dsl, _kind, _module), do: :ok
+
+    # Two people settling one payment at once must be taken one after the other, or it counts twice.
+    defp locks(dsl, :offline_payment, module) do
+      layer = Transformer.get_persisted(dsl, :data_layer)
+
+      case Enum.all?([:transact, {:lock, :for_update}], &layer.can?(dsl, &1)) do
+        true ->
+          :ok
+
+        false ->
+          error(module, [:mishka_pay, :kind], """
+          An :offline_payment needs a data layer with transactions and row locks, such as
+          AshPostgres.DataLayer: #{inspect(layer)} has not both.
+          """)
+      end
+    end
+
+    defp locks(_dsl, _kind, _module), do: :ok
+
+    defp store({:ok, dsl}, :offline_payment) do
+      {:ok,
+       Transformer.eval(
+         dsl,
+         [],
+         quote do
+           @behaviour MishkaPay.Providers.Offline.Store
+
+           @doc false
+           def open_payment(ledger), do: MishkaPay.Ash.Offline.Store.open(__MODULE__, ledger)
+
+           @doc false
+           def fetch_payment(tenant, payment_id),
+             do: MishkaPay.Ash.Offline.Store.fetch(__MODULE__, tenant, payment_id)
+
+           @doc false
+           def change_payment(tenant, payment_id, change),
+             do: MishkaPay.Ash.Offline.Store.change(__MODULE__, tenant, payment_id, change)
+         end
+       )}
+    end
+
+    defp store(result, _kind), do: result
 
     defp tenant_from(dsl, kind, module) do
       case {Info.mishka_pay_tenant_from(dsl), kind} do
@@ -179,14 +229,11 @@ if Code.ensure_loaded?(Ash) do
       end
     end
 
-    defp identity(dsl, kind),
-      do:
-        Builder.add_new_identity(
-          dsl,
-          elem(Kinds.identity(kind), 0),
-          elem(Kinds.identity(kind), 1),
-          Kinds.identity_options(kind)
-        )
+    defp identity(dsl, kind) do
+      each(dsl, Kinds.identities(kind), fn dsl, {name, keys} ->
+        Builder.add_new_identity(dsl, name, keys, Kinds.identity_options(kind))
+      end)
+    end
 
     defp tenant_change(dsl, nil), do: dsl
 
@@ -307,7 +354,10 @@ if Code.ensure_loaded?(Ash) do
 
       dsl =
         dsl
-        |> Transformer.persist(:mishka_pay_listener, listeners |> hd() |> elem(0))
+        |> Transformer.persist(
+          :mishka_pay_listener,
+          listeners |> List.first({nil, nil}) |> elem(0)
+        )
         |> Transformer.persist(:mishka_pay_listeners, Enum.map(listeners, &elem(&1, 0)))
 
       {:ok,

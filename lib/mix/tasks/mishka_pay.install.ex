@@ -123,7 +123,8 @@ if Code.ensure_loaded?(Igniter) do
 
         * Give the keys: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET (test keys outside production),
           or answer each site's own in #{inspect(keys)}.
-        * Point Stripe's webhook to https://<your host>/pay/webhooks/stripe/<tenant>:
+        * Point Stripe's webhook to https://<your host>/pay/webhooks/stripe (/<tenant> after it
+          for a site with its own keys):
           mix mishka_pay.stripe.webhook_endpoint --url <it> makes a thin event destination with
           the events in MishkaPay.Providers.Stripe.thin_events/0.
         * Open a checkout: MishkaPay.checkout(%{provider: "stripe", ...}).
@@ -133,21 +134,23 @@ if Code.ensure_loaded?(Igniter) do
     defp keys_module do
       """
       @moduledoc \"\"\"
-      Answers Mishka Pay's keys for each provider and tenant (a site), at runtime. Here every tenant
-      has the keys of the environment; a project with many sites answers each site's own (from its
-      database or settings), and `nil` for a site without keys.
+      Answers Mishka Pay's keys for each provider and tenant (a site), at runtime. Here the project
+      has one set, from the environment, for calls and webhooks that name no tenant. A project with
+      many sites answers each site's own (from its database or settings) with `tenant:` that site's
+      id, and `nil` for a name it does not know: a webhook's path can say any name.
       \"\"\"
 
       use MishkaPay.Credentials
 
       @impl MishkaPay.Credentials
-      def credentials("stripe", _tenant) do
+      def credentials("stripe", nil) do
         case System.get_env("STRIPE_SECRET_KEY") do
           nil ->
             nil
 
           key ->
             %{
+              tenant: nil,
               secret_key: key,
               webhook_secret: System.get_env("STRIPE_WEBHOOK_SECRET"),
               mode: if(String.starts_with?(key, "sk_live_"), do: :live, else: :test)

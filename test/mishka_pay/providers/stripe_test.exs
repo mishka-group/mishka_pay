@@ -1778,20 +1778,6 @@ defmodule MishkaPay.Providers.StripeTest do
     test "the areas Stripe keeps for v1 Customers refuse a customer account before any request" do
       MishkaPay.Test.stub_http(fn _conn -> flunk("no request") end)
 
-      sold = %{@checkout | customer: %{id: "acct_1"}}
-
-      for {checkout, keys} <- [
-            {Map.put(sold, :merchant_of_record, true), %{}},
-            {sold, %{merchant_of_record: true}}
-          ] do
-        MishkaPay.Test.put_keys("stripe", Map.put(keys, :secret_key, "sk_test_123"))
-
-        assert {:error, %Errors.Invalid{errors: [%{field: :customer, message: message}]}} =
-                 MishkaPay.checkout(checkout)
-
-        assert message =~ "customer_account"
-      end
-
       for refused <- [
             MishkaPay.list_entitlements("stripe", "acct_1", "site-a"),
             MishkaPay.usage_summary(
@@ -2402,6 +2388,21 @@ defmodule MishkaPay.Providers.StripeTest do
 
       assert {:error, %Errors.Invalid{}} =
                MishkaPay.fetch_checkout("stripe", "cs_1/../../v1/charges", "site-a")
+    end
+
+    test "a customer account buys with merchant of record on, by the checkout or by the keys" do
+      sold = %MishkaPay.Checkout{params_checkout() | customer: %MishkaPay.Customer{id: "acct_1"}}
+
+      for {checkout, keys} <- [
+            {%{sold | merchant_of_record: true}, %{}},
+            {%{sold | merchant_of_record: nil}, %{merchant_of_record: true}}
+          ] do
+        assert %{"customer_account" => "acct_1", "managed_payments" => %{"enabled" => true}} =
+                 Stripe.Mapper.checkout_params(checkout, keys)
+      end
+
+      managed = Map.merge(@checkout, %{customer: %{id: "acct_1"}, merchant_of_record: true})
+      assert {:ok, %Checkout{status: :open}} = MishkaPay.checkout(managed)
     end
 
     test "a tax code and the merchant-of-record choice are sent as Stripe expects" do

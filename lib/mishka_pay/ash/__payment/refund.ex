@@ -9,35 +9,48 @@ if Code.ensure_loaded?(Ash) do
     payment through its
     provider before the transaction starts (as often as the tenant allows, see
     `MishkaPay.Refund`), reads the payment again and writes it, keeps the
-    `MishkaPay.Refund` in the record's `:refund` metadata, and fires `mishka_pay:payment:changed`.
+    `MishkaPay.Refund` in the record's `:refund` metadata, and fires `mishka_pay:payment:changed` and
+    `mishka_pay:refund:changed`.
     When the payment cannot be read again, the row counts the refund itself (never past the
     payment's amount), and the announcement waits for the next sync.
     """
 
     use Ash.Resource.Change
 
-    alias MishkaPay.Ash.Payment.Sync
+    alias MishkaPay.Ash.Payment.{Settle, Sync}
 
     @impl true
-    def change(changeset, opts, _context) do
+    def change(changeset, opts, context) do
+      by = Settle.by(changeset, context)
+
       changeset
       |> Ash.Changeset.before_transaction(
-        &MishkaPay.Ash.read(&1, fn changeset -> refund(changeset) end)
+        &MishkaPay.Ash.read(&1, fn changeset -> refund(changeset, by) end)
       )
       |> Ash.Changeset.after_action(fn changeset, record ->
         {:ok, Ash.Resource.put_metadata(record, :refund, changeset.context[:mishka_pay_refund])}
       end)
       |> MishkaPay.Ash.announce(opts, &Sync.announce/2)
+      |> MishkaPay.Ash.announce(opts, &announce_refund/2)
     end
 
-    defp refund(%{data: payment} = changeset) do
+    defp announce_refund(%{context: %{mishka_pay_refund: refund}}, {:ok, record} = result) do
+      MishkaPay.Ash.Inbox.Changes.changed(:refund, refund, record)
+      result
+    end
+
+    defp announce_refund(_changeset, error), do: error
+
+    defp refund(%{data: payment} = changeset, by) do
       request = %{
         provider: payment.provider,
         tenant: payment.tenant,
         payment_id: payment.provider_id,
         amount: Ash.Changeset.get_argument(changeset, :amount),
         reason: Ash.Changeset.get_argument(changeset, :reason),
-        reference: Ash.Changeset.get_argument(changeset, :reference)
+        reference: Ash.Changeset.get_argument(changeset, :reference),
+        by: by,
+        note: Ash.Changeset.get_argument(changeset, :note)
       }
 
       case MishkaPay.refund(request) do

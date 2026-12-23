@@ -22,7 +22,7 @@ defmodule MishkaPay.Application do
 
   use Application
 
-  @providers [MishkaPay.Providers.Stripe, MishkaPay.Providers.PayPal]
+  @providers [MishkaPay.Providers.Stripe, MishkaPay.Providers.PayPal, MishkaPay.Providers.Offline]
 
   @doc """
   The providers chosen (`config :mishka_pay, providers: [...]`), which Mishka CMS reads to check

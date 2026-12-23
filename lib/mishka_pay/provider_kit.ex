@@ -5,11 +5,12 @@
 defmodule MishkaPay.ProviderKit do
   @moduledoc """
   What every provider adapter needs the same way, so each one keeps the same rules: idempotency
-  keys from a caller's own ids, the site's refund rule (`MishkaPay.Credentials`, `:refunds`), and
-  an `:invalid` error on a field. Stripe and PayPal use it; a provider a project writes can too.
+  keys from a caller's own ids, the site's refund rule (`MishkaPay.Credentials`, `:refunds`), an
+  `:invalid` error on a field, a checkout's options a provider cannot honour, and the tax a line
+  carries. Stripe and PayPal use it; a provider a project writes can too.
   """
 
-  alias MishkaPay.{Errors, Messages, Payment, Refund}
+  alias MishkaPay.{Checkout, Errors, Messages, Payment, Price, Refund}
 
   @doc """
   The idempotency key of `operation` for `material` (a reference, or anything that names one
@@ -88,6 +89,72 @@ defmodule MishkaPay.ProviderKit do
 
   defp taken(%Payment{amount_captured: %Money{} = captured}), do: captured
   defp taken(%Payment{amount: amount}), do: amount
+
+  @doc """
+  Refuses a one-time `checkout` that asks `provider` (its id) for what it cannot do, never leaves
+  it out: an option of `options` (a checkout's field and how the error names it) that is set, a
+  price by the provider's own id, tax rates, and a tax behavior on a line with no `:tax_percentage`.
+  For a provider that sells the caller's own prices and counts no tax itself.
+  """
+  @spec refuse_options(String.t(), Checkout.t(), keyword(String.t())) ::
+          :ok | {:error, Splode.Error.t()}
+  def refuse_options(provider, %Checkout{items: items} = checkout, options) do
+    case Enum.find(options, fn {field, _label} -> set?(Map.get(checkout, field)) end) do
+      nil -> refuse_lines(provider, items)
+      {_field, label} -> unsupported(provider, "checkout with #{label}")
+    end
+  end
+
+  defp refuse_lines(provider, items) do
+    cond do
+      Enum.any?(items, &(not is_nil(&1.tax_behavior) and is_nil(&1.tax_percentage))) ->
+        unsupported(provider, "checkout with a tax behavior")
+
+      Enum.any?(items, &set?(&1.tax_rate_ids)) ->
+        unsupported(provider, "checkout with tax rates")
+
+      Enum.any?(items, &is_binary(&1.id)) ->
+        unsupported(provider, "checkout by a provider price id")
+
+      true ->
+        :ok
+    end
+  end
+
+  defp set?(value), do: value not in [nil, false, []]
+
+  defp unsupported(provider, operation),
+    do: {:error, Errors.Unsupported.exception(provider: provider, operation: operation)}
+
+  @doc """
+  One unit of a line whose price carries the seller's own tax (`:tax_percentage`): the amount
+  before tax and the tax on it, each rounded to the currency; no tax (`nil`) for a line without a
+  percentage. An `:inclusive` price holds its tax, any other has it on top.
+  """
+  @spec line_tax(Price.t()) :: {Decimal.t(), Decimal.t() | nil}
+  def line_tax(%Price{tax_percentage: nil, amount: amount}), do: {amount.amount, nil}
+
+  def line_tax(%Price{tax_percentage: percentage, amount: amount} = price) do
+    rate = Decimal.div(percentage, 100)
+
+    case price.tax_behavior do
+      :inclusive ->
+        unit = amount.amount |> Decimal.div(Decimal.add(1, rate)) |> rounded(amount.currency)
+        {unit, Decimal.sub(amount.amount, unit)}
+
+      _exclusive ->
+        {amount.amount, amount.amount |> Decimal.mult(rate) |> rounded(amount.currency)}
+    end
+  end
+
+  @doc "`amount` rounded to the decimal places `currency` has."
+  @spec rounded(Decimal.t(), atom()) :: Decimal.t()
+  def rounded(amount, currency) do
+    {_currency, _minor, exponent, _remainder} =
+      currency |> Money.new(amount) |> Money.to_integer_exp()
+
+    Decimal.round(amount, -exponent)
+  end
 
   @doc "An `:invalid` class error on `field` with `message`, as a builder error would be."
   @spec invalid(atom(), String.t()) :: {:error, Splode.Error.t()}

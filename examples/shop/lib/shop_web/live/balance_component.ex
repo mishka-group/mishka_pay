@@ -96,7 +96,7 @@ defmodule ShopWeb.BalanceComponent do
 
     opts = [
       description: blank(params["description"]),
-      reference: "adjust-#{System.unique_integer([:positive])}"
+      reference: "adjust-#{Ash.UUID.generate()}"
     ]
 
     case MishkaPay.adjust_customer_balance(

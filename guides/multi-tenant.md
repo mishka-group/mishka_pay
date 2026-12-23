@@ -19,7 +19,11 @@ in `test_helper.exs` give the keys table and wait for Stripe to register.
 2. **Every call names the site.** `tenant: site.id` on every call (`MishkaPay.checkout/1`,
    `MishkaPay.fetch_payment/3`...).
 3. **Webhooks per site.** Each site's Stripe endpoint is `/pay/webhooks/stripe/<site id>`; the
-   signature is checked with that site's `webhook_secret`, and the event carries the site.
+   signature is checked with that site's `webhook_secret`, and the event carries the site. The
+   inbox keeps each event once for the site the keys say they are of (`tenant:` in the keys
+   plugin's answer), or, when they do not say, once per webhook secret. So sites that share one
+   provider account, each with an endpoint and a secret of its own, each get every event, and one
+   signed message sent to another site's URL is never worked twice.
 4. **Ash multitenancy.** Your Mishka Pay resources may use Ash multitenancy on your own attribute:
 
    ```elixir
@@ -48,3 +52,11 @@ in `test_helper.exs` give the keys table and wait for Stripe to register.
    ```
 5. **Real time per site.** `MishkaPay.PubSub` broadcasts on each site's own topic; subscribe a
    site's admin to `MishkaPay.PubSub.topic(:payment, site.id)`.
+
+## Sites that share one provider account
+
+A provider sends every event of an account to every endpoint of it, so each such site also hears
+about the others' payments, and may read them with its keys. A payment's row stays with the site
+that synced it first. Tell whose a payment is by the `:reference` you gave the checkout (make it
+yours alone, such as an order id) before you act on `mishka_pay:payment:changed`, or give each site
+its own account.

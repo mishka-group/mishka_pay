@@ -123,9 +123,10 @@ defmodule ShopWeb.CustomersComponentTest do
                      %{"applied_configurations" => %{"0" => "customer"}}}
   end
 
-  test "buying as a v2 customer sends it as customer_account, with merchant of record off", %{
-    conn: conn
-  } do
+  test "buying as a v2 customer sends it as customer_account, with the site's merchant of record",
+       %{
+         conn: conn
+       } do
     StripeRoutes.stub(%{
       {"GET", "/v2/core/accounts/acct_grace"} => @grace,
       {"POST", "/v1/checkout/sessions"} => %{
@@ -145,7 +146,6 @@ defmodule ShopWeb.CustomersComponentTest do
 
     row = seed_customer(%{provider_id: "acct_grace", email: "grace@example.com"})
     {:ok, view, _html} = live(conn, ~p"/?buyer=#{row.id}")
-    assert has_element?(view, "[data-testid=buyer-v2-note]")
 
     assert {:error, {:redirect, %{to: "https://checkout.stripe.com/c/pay/cs_test_grace"}}} =
              view |> form("#buy") |> render_submit(%{"product" => "hoodie"})
@@ -153,7 +153,7 @@ defmodule ShopWeb.CustomersComponentTest do
     assert_received {:stripe, "POST", "/v1/checkout/sessions", params}
     assert params["customer_account"] == "acct_grace"
     refute Map.has_key?(params, "customer")
-    assert params["managed_payments"] == %{"enabled" => "false"}
+    refute Map.has_key?(params, "managed_payments")
   end
 
   defp seed_customer(attrs \\ %{}) do

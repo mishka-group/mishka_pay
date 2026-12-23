@@ -49,4 +49,15 @@ Ash.create!(Shop.Pay.Setting, %{tenant: "demo", refunds: :once, open: true},
   authorize?: false
 )
 
+# The first staff member, who settles payments made by hand on `/staff`: only with a code in the
+# environment. Seeding again gives them that code, and does not bring back one who was disabled.
+if code = System.get_env("STAFF_CODE") do
+  email = System.get_env("STAFF_EMAIL", "staff@example.com")
+
+  Ash.create!(Shop.Accounts.Staff, %{email: email, tenant: "demo", code: code},
+    action: :hire,
+    authorize?: false
+  )
+end
+
 IO.puts("Seeded #{length(products)} products and the demo site's settings.")

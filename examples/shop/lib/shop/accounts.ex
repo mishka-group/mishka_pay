@@ -1,13 +1,15 @@
 defmodule Shop.Accounts do
   @moduledoc """
-  The demo shop's members: who signs in (by email only, a demo) to buy a plan as themselves and
-  read the members-only post. Payments and subscriptions belong to a member through
-  `belongs_to_user` in their `mishka_pay` block.
+  Who uses the demo shop. A member signs in by email only (a demo) to buy as themselves and read the
+  members-only post; payments and subscriptions belong to a member through `belongs_to_user` in
+  their `mishka_pay` block. A staff member signs in with a code of their own and settles the
+  payments made by hand.
   """
 
   use Ash.Domain, otp_app: :shop
 
   resources do
     resource Shop.Accounts.Member
+    resource Shop.Accounts.Staff
   end
 end

@@ -120,7 +120,7 @@ and `:duration` with the `:stop` metadata.
 | `checkout.session.completed` | the payment, or the subscription it started |
 | `checkout.session.expired`, `.async_payment_succeeded`, `.async_payment_failed` | the payment |
 | `payment_intent.succeeded`, `.payment_failed`, `.canceled`, `.processing`, `.requires_action`, `.amount_capturable_updated` | the payment |
-| `charge.succeeded`, `.updated`, `.failed`, `.refunded`, `.captured`, `.expired`; `refund.created`, `.updated`, `.failed` | the payment (`charge.updated` brings its `:balance_transaction_id` and `:fee`, which Stripe sets after the answer when it captures asynchronously) |
+| `charge.succeeded`, `.updated`, `.failed`, `.refunded`, `.captured`, `.expired`; `refund.created`, `.updated`, `.failed` | the payment; a refund's also fires `mishka_pay:refund:changed` (`charge.updated` brings its `:balance_transaction_id` and `:fee`, which Stripe sets after the answer when it captures asynchronously) |
 | `charge.dispute.created`, `.updated`, `.closed`, `.funds_withdrawn`, `.funds_reinstated` | the dispute and its payment |
 | `invoice.paid`, `.payment_failed`, `.finalized`, `.payment_action_required`, `.voided`, `.marked_uncollectible`, `.overdue`, `.upcoming` | the subscription |
 | `invoice_payment.paid` | the payment |
@@ -135,7 +135,7 @@ and `:duration` with the `:stop` metadata.
 | `account.updated`, `account.application.deauthorized` | nothing kept: the connected account is `event.account` (`:object_id` is the account, or the platform's application when it left), read with `fetch_connected_account/4` |
 | `v2.core.account.*`, `v2.core.account[requirements].updated` and the other `v2.core.account` thin events (thin only) | nothing kept: `:object_id` and `event.account` are the account, read with `fetch_connected_account/4` |
 | `transfer.created`, `.updated`, `.reversed` | nothing kept: `:object_id` is the transfer, read with `fetch_transfer/3` |
-| `payout.created`, `.updated`, `.paid`, `.failed`, `.canceled`, `.reconciliation_completed` | nothing kept: `:object_id` is the payout (`fetch_payout/3`); a seller's carries `event.account` |
+| `payout.created`, `.updated`, `.paid`, `.failed`, `.canceled`, `.reconciliation_completed` | nothing kept, and the inbox fires `mishka_pay:payout:changed`: `:object_id` is the payout (`fetch_payout/3`); a seller's carries `event.account` |
 | `application_fee.created`, `.refunded`, `.refund.updated` | nothing kept: `:object_id` is the fee, or its refund (`:object_type` `"fee_refund"`), read with `fetch_application_fee/3` |
 | `credit_note.created`, `.updated`, `.voided` | nothing kept: `:object_id` is the note (`:object_type` `"credit_note"`), read with `fetch_credit_note/3` |
 | `tax_rate.created`, `.updated` | nothing kept: `:object_id` is the rate (`:object_type` `"tax_rate"`), read with `fetch_tax_rate/3` |

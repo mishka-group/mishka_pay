@@ -37,7 +37,7 @@ defmodule MyApp.Pay.Keys do
   def credentials("stripe", site_id) do
     case MyApp.Sites.payment_settings(site_id) do
       %{stripe_secret_key: key} = s when is_binary(key) ->
-        %{secret_key: key, webhook_secret: s.stripe_webhook_secret, refunds: :once,
+        %{tenant: s.site_id, secret_key: key, webhook_secret: s.stripe_webhook_secret, refunds: :once,
           automatic_tax: s.stripe_tax?, merchant_of_record: s.merchant_of_record}
 
       _no_keys ->
@@ -48,6 +48,10 @@ defmodule MyApp.Pay.Keys do
   def credentials(_provider, _site_id), do: nil
 end
 ```
+
+`tenant` says whose the keys are, as looked up. A webhook's path can name anything and its
+signature does not cover it, so answer `nil` for a name you do not know, and with one set of keys
+for the whole project match `credentials("stripe", nil)` and answer `tenant: nil`.
 
 Fields: `secret_key` (required), `publishable_key`, `webhook_secret`, `mode` (`:test` or
 `:live`), `merchant_of_record`, `automatic_tax`, `refunds` (`:once` or `:many`), `extra`. Answer

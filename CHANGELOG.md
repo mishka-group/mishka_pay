@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.5
+
+- Inbox: an event is kept once per owner of the keys that checked it, instead of once per provider account, so two sites on one account, each with its own endpoint and webhook secret, no longer swallow each other's events. The `:provider_event` identity now holds the new `:keys_owner`: run `mix ash.codegen` and migrate (every row kept so far fits it)
+- Keys: a plugin's answer may say whose the keys are (`tenant:`, `nil` for one set of keys), and a webhook's event carries that tenant instead of the path's. A signature does not cover the path, so one signed message sent to another path of the same keys is one event, also when the plugin does not say. The one-site example and `mix mishka_pay.install` no longer answer the same keys for every name: change `credentials("stripe", _tenant)` to `credentials("stripe", nil)`
+- Payments not made by card online: `MishkaPay.Providers.Offline` (`"offline"`) takes cash on delivery, a bank transfer or pay at pickup, with no key and no network. The payment waits until a person marks it paid, whole or in parts (`MishkaPay.mark_paid/1`, who and when kept), cancels it (`cancel_payment/4` with `by:`) or gives money back (`refund/1`). The same money recorded twice counts once, and no webhook reaches it. Its payments live in the host's database: a resource of the new kind `:offline_payment`. The `:payment` kind gains `:mark_paid` and `:cancel`
+- Keys: `MishkaPay.credential_fields/1` lists the credential fields a provider needs (label, help, secret or not, required, how a value shows test or live), so a host draws the form of any provider and hands it to `MishkaPay.Credentials.from_fields/2`. A provider without the new optional `credential_fields/0` callback gets a usual list
+- Events: `mishka_pay:refund:changed` and `mishka_pay:payout:changed` tell a refund and a payout that changed, read again from the provider, as the payment's change is told; `MishkaPay.PubSub` broadcasts both (`:refund`, `:payout`), so a page subscribed to every kind needs a clause for them
+- Keys: `secret_key` is no longer required of a provider that has none; Stripe and PayPal answer without it as before
+- Stripe: a customer made on Accounts v2 (`acct_...`) buys through a checkout with Managed Payments (merchant of record) on. Stripe refused it before and takes it now, so `MishkaPay.checkout/1` no longer answers `Errors.Invalid` on `:customer` for it.
+
 ## 0.0.4
 
 - Inside Mishka CMS, Mishka Pay needs no Gettext config: with no `:gettext_backend` of its own it translates through `MishkaCmsCore.Gettext` once the site names its catalog with `config :mishka_cms_core, :gettext_backend`, and through `MishkaPay.Gettext` otherwise (`MishkaPay.Messages.backend_for/2`). Its own `:gettext_backend` still wins

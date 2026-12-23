@@ -48,7 +48,7 @@ defmodule MishkaPay do
   `:provider`, `:unknown`). Never a key or a buyer's details. The operations:
 
     * checkouts and payments: `:checkout`, `:checkout_read`, `:checkout_expire`, `:payment`,
-      `:payment_list`, `:payment_capture`, `:payment_cancel`, `:refund`, `:refund_read`,
+      `:payment_list`, `:payment_capture`, `:payment_cancel`, `:payment_mark_paid`, `:refund`, `:refund_read`,
       `:refund_list`;
     * the site's own card form: `:payment_intent_create`, `:payment_intent`,
       `:payment_intent_update`, `:payment_intent_confirm`, `:payment_intent_cancel`,
@@ -214,14 +214,50 @@ defmodule MishkaPay do
   end
 
   @doc """
-  Lets the money held on `:authorized` payment `payment_id` go back to the buyer; the payment ends
-  `:canceled`.
+  Ends payment `payment_id` as `:canceled`: the money held on an `:authorized` one goes back to the
+  buyer, and one a person settles (a provider with `:by_hand`) is no longer waited for. The second
+  kind needs `by:`, who cancels it, and takes `note:`; it is refused once money was received for it,
+  which a refund gives back.
   """
-  @spec cancel_payment(String.t(), String.t(), term()) ::
+  @spec cancel_payment(String.t(), String.t(), term(), keyword()) ::
           {:ok, MishkaPay.Payment.t()} | {:error, Splode.Error.t()}
-  def cancel_payment(provider, payment_id, tenant \\ nil)
+  def cancel_payment(provider, payment_id, tenant \\ nil, opts \\ [])
       when is_binary(provider) and is_binary(payment_id) do
-    capable(:capture, :payment_cancel, provider, tenant, & &1.cancel_payment(payment_id, &2))
+    case Provider.capable(provider, :by_hand) do
+      {:ok, _module} ->
+        capable(
+          :by_hand,
+          :payment_cancel,
+          provider,
+          tenant,
+          & &1.cancel_payment(payment_id, opts, &2)
+        )
+
+      {:error, _held_or_unknown} ->
+        capable(:capture, :payment_cancel, provider, tenant, & &1.cancel_payment(payment_id, &2))
+    end
+  end
+
+  @doc """
+  Records money a person took for a payment that is not paid online, from `attrs` (see
+  `MishkaPay.MoneyReceived`): all that is owed, or an `:amount` with its own `:reference`, and `:by`
+  whom. Answers the payment after: `:pending` until everything is there, then `:paid`. Sent twice it
+  counts once. Needs a provider with `:by_hand` (`MishkaPay.Providers.Offline`).
+
+      MishkaPay.mark_paid(%{provider: "offline", tenant: site.id, payment_id: id, by: user.id})
+
+  It says money arrived, so call it only for a person allowed to say so, never from a buyer's page.
+  """
+  @spec mark_paid(map()) :: {:ok, MishkaPay.Payment.t()} | {:error, Splode.Error.t()}
+  def mark_paid(attrs) when is_map(attrs) do
+    made(
+      :payment_mark_paid,
+      :by_hand,
+      attrs,
+      MishkaPay.MoneyReceived,
+      [:provider, :payment_id, :by],
+      :mark_paid
+    )
   end
 
   @doc """
@@ -366,6 +402,21 @@ defmodule MishkaPay do
       tenant,
       & &1.cancel_setup_intent(setup_intent_id, &2)
     )
+  end
+
+  @doc """
+  The fields of the keys provider `provider` needs, each a `MishkaPay.Credentials.Field` with its
+  label, help, whether it is secret and required, and test or live, in the caller's locale: what a
+  settings page draws its form from, for any installed provider, offered or not. A provider that
+  needs no key answers `[]`. No key is read and nothing is asked of the provider.
+
+      {:ok, fields} = MishkaPay.credential_fields("stripe")
+      keys = MishkaPay.Credentials.from_fields(fields, params)
+  """
+  @spec credential_fields(String.t()) ::
+          {:ok, [Credentials.Field.t()]} | {:error, Splode.Error.t()}
+  def credential_fields(provider) when is_binary(provider) do
+    with {:ok, module} <- Provider.installed(provider), do: {:ok, Credentials.fields(module)}
   end
 
   # A confirm's return URL follows the rule of a checkout's pages.
@@ -2243,10 +2294,13 @@ defmodule MishkaPay do
           | {:error, Splode.Error.t()}
   def replay_events(provider, tenant \\ nil, opts) when is_binary(provider) do
     with {:ok, module} <- Provider.capable(provider, :event_list),
+         {:ok, keys} <- Credentials.fetch(provider, tenant),
          {:ok, events} <- replayed(provider, tenant, opts, handled(module)) do
+      owner = Credentials.keys_owner(keys)
+
       events
       |> Enum.reverse()
-      |> Enum.map(&{&1.id, MishkaPay.Webhook.deliver(%{&1 | tenant: tenant})})
+      |> Enum.map(&{&1.id, MishkaPay.Webhook.deliver(struct!(&1, owner))})
       |> Enum.reduce(%{delivered: 0, failed: []}, fn
         {_id, :ok}, acc -> %{acc | delivered: acc.delivered + 1}
         {id, {:error, reason}}, acc -> %{acc | failed: [{id, reason} | acc.failed]}

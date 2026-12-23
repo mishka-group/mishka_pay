@@ -47,6 +47,7 @@ defmodule MishkaPay.Provider do
     * `:embedded_checkout`: nothing more; `checkout/2` also takes `ui_mode: :embedded`;
     * `:capture`: `capture_payment/3`, `cancel_payment/2` (`checkout/2` also takes
       `capture: :manual`);
+    * `:by_hand`: `mark_paid/2`, `cancel_payment/3`;
     * `:expire`: `expire_checkout/2`;
     * `:intent`: `create_payment_intent/2`, `fetch_payment_intent/2`, `update_payment_intent/2`,
       `confirm_payment_intent/3`, `cancel_payment_intent/2`, `create_setup_intent/2`,
@@ -132,6 +133,7 @@ defmodule MishkaPay.Provider do
     :checkout,
     :embedded_checkout,
     :capture,
+    :by_hand,
     :expire,
     :intent,
     :payment_list,
@@ -182,6 +184,8 @@ defmodule MishkaPay.Provider do
       (`ui_mode: :embedded`).
     * `:capture`: holds the money on a card at checkout (`capture: :manual`), then takes it, all
       or part, or lets it go.
+    * `:by_hand`: takes payments that are not made online (cash on delivery, a bank transfer, paid
+      at pickup): a person marks them paid or cancels them (`MishkaPay.mark_paid/1`).
     * `:expire`: ends an open checkout before the buyer pays, so its stock is free again.
     * `:intent`: takes a payment, or saves a payment method, with its own card form inside the
       site's page (Stripe Elements), without a checkout page: the server makes the intent, the
@@ -260,6 +264,7 @@ defmodule MishkaPay.Provider do
           :checkout
           | :embedded_checkout
           | :capture
+          | :by_hand
           | :expire
           | :intent
           | :refund
@@ -310,6 +315,15 @@ defmodule MishkaPay.Provider do
   @doc "What the provider can do. Set by `use`."
   @callback capabilities() :: [capability()]
 
+  @doc """
+  Optional. The fields of the provider's keys, each a `MishkaPay.Credentials.Field`, so a host draws
+  their form without knowing the provider (`MishkaPay.credential_fields/1`). It names where to find
+  each value, which are secret and which are required; a provider that needs no key answers `[]`.
+  Without it a host gets the usual fields (`MishkaPay.Credentials.fields/1`). Look the labels up when
+  it is called, so they come in the caller's locale.
+  """
+  @callback credential_fields() :: [MishkaPay.Credentials.Field.t()]
+
   @doc "Optional. `false` keeps an installed provider out of `offered/0`, for example while it has no keys anywhere."
   @callback offered?() :: boolean()
 
@@ -354,6 +368,24 @@ defmodule MishkaPay.Provider do
   @doc "With `:capture`. Lets the money held on an `:authorized` payment go; it ends `:canceled`."
   @callback cancel_payment(payment_id :: String.t(), MishkaPay.Credentials.t()) ::
               {:ok, MishkaPay.Payment.t()} | {:error, Splode.Error.t()}
+
+  @doc """
+  With `:by_hand`. Records money a person took for a payment that is not paid online, whole or in
+  part, and answers the payment after. The same money recorded twice counts once
+  (`MishkaPay.MoneyReceived`). Never reached by a webhook or a buyer's return.
+  """
+  @callback mark_paid(MishkaPay.MoneyReceived.t(), MishkaPay.Credentials.t()) ::
+              {:ok, MishkaPay.Payment.t()} | {:error, Splode.Error.t()}
+
+  @doc """
+  With `:by_hand`. Cancels a payment nothing was received for; it ends `:canceled`. `opts` say who
+  (`:by`, required) and why (`:note`).
+  """
+  @callback cancel_payment(
+              payment_id :: String.t(),
+              opts :: keyword(),
+              MishkaPay.Credentials.t()
+            ) :: {:ok, MishkaPay.Payment.t()} | {:error, Splode.Error.t()}
 
   @doc "With `:refund_read`. Reads one refund again, with its status."
   @callback fetch_refund(refund_id :: String.t(), MishkaPay.Credentials.t()) ::
@@ -1196,6 +1228,7 @@ defmodule MishkaPay.Provider do
               {:ok, String.t()} | {:error, Splode.Error.t()}
 
   @optional_callbacks offered?: 0,
+                      credential_fields: 0,
                       check_keys: 1,
                       return_checkout_id: 1,
                       checkout: 2,
@@ -1206,6 +1239,8 @@ defmodule MishkaPay.Provider do
                       fetch_refund: 2,
                       capture_payment: 3,
                       cancel_payment: 2,
+                      cancel_payment: 3,
+                      mark_paid: 2,
                       search_customers: 2,
                       upcoming_invoice: 2,
                       list_events: 2,
@@ -1375,6 +1410,7 @@ defmodule MishkaPay.Provider do
     payment_list: [list_payments: 2],
     refund: [refund: 2],
     capture: [capture_payment: 3, cancel_payment: 2],
+    by_hand: [mark_paid: 2, cancel_payment: 3],
     refund_read: [fetch_refund: 2, list_refunds: 2],
     subscription: [
       fetch_subscription: 2,
@@ -1643,11 +1679,27 @@ defmodule MishkaPay.Provider do
   @doc "The offered provider whose id is `id`."
   @spec fetch(String.t()) :: {:ok, module()} | {:error, Splode.Error.t()}
   def fetch(id) when is_binary(id) do
+    with {:ok, providers} <- installed_or_unknown(id),
+         do: providers |> offered_of() |> find(id)
+  end
+
+  @doc """
+  The installed provider whose id is `id`, offered or not: for a settings page, where a provider is
+  set up before it is offered.
+  """
+  @spec installed(String.t()) :: {:ok, module()} | {:error, Splode.Error.t()}
+  def installed(id) when is_binary(id) do
+    with {:ok, providers} <- installed_or_unknown(id), do: find(providers, id)
+  end
+
+  defp installed_or_unknown(id) do
     case installed() do
-      {:ok, providers} -> providers |> offered_of() |> Enum.find(&(&1.id() == id)) |> found(id)
+      {:ok, providers} -> {:ok, providers}
       {:error, :cannot_run} -> unknown(id, :cannot_run)
     end
   end
+
+  defp find(providers, id), do: providers |> Enum.find(&(&1.id() == id)) |> found(id)
 
   defp found(nil, id), do: unknown(id, :not_installed)
   defp found(provider, _id), do: {:ok, provider}

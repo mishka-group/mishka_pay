@@ -120,7 +120,7 @@ defmodule ShopWeb.TaxComponent do
         {:noreply,
          socket
          |> assign(calculation: calculation, recorded: nil)
-         |> assign(reference: "order-#{System.unique_integer([:positive])}")
+         |> assign(reference: "order-#{Ash.UUID.generate()}")
          |> done("Tax counted by Stripe.")}
 
       {:error, error} ->

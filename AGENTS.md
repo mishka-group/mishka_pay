@@ -12,6 +12,7 @@ changing this repository. An agent *using* Mishka Pay in another project reads t
 - `.claude/skills/mishka-code-design/`: how Mishka code is written (Ash, mishka_installer,
   guarded_struct, tests without sleeps, telemetry, commits and PRs). Follow it for every change.
 - `.claude/skills/mishka-pay-provider/`: adding a provider or a capability, end to end.
+- `GLOSSARY.md`: the words, one for each thing. `docs/adr/`: choices that are hard to reverse, and why.
 
 ## Layout
 
@@ -19,7 +20,7 @@ changing this repository. An agent *using* Mishka Pay in another project reads t
 |---|---|
 | `lib/mishka_pay.ex` | the calls (`checkout/1`, `fetch_payment/3`, `refund/1`, subscriptions) |
 | `lib/mishka_pay/provider.ex`, `provider_kit.ex` | the provider contract and the rules every provider shares |
-| `lib/mishka_pay/providers/` | Stripe and PayPal adapters; `__<id>/mapper.ex` maps their answers |
+| `lib/mishka_pay/providers/` | Stripe and PayPal adapters, `__<id>/mapper.ex` maps their answers; `offline.ex` takes payments a person settles |
 | `lib/mishka_pay/ash/` | the optional Ash layer: the `MishkaPay.Ash.Resource` extension (`mishka_pay do kind ... end`), its changes and listeners |
 | `lib/mishka_pay/webhook.ex` | the webhook Plug |
 | `lib/mishka_pay/test.ex`, `provider_case.ex` | the test kit hosts use |

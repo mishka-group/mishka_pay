@@ -381,6 +381,7 @@ defmodule ShopWeb.ShopLive do
   @impl true
   def handle_info({:mishka_pay, :payment, %{record: record}}, socket) do
     send_update(ShopWeb.PaymentToolsComponent, id: "payment-tools", changed: record)
+    send_update(ShopWeb.PayByHandComponent, id: "by-hand", changed: record)
 
     {:noreply,
      socket
@@ -406,6 +407,12 @@ defmodule ShopWeb.ShopLive do
   def handle_info({:mishka_pay, :dispute, %{record: record}}, socket) do
     send_update(ShopWeb.DisputesComponent, id: "disputes", changed: record)
     {:noreply, socket}
+  end
+
+  # No table keeps a refund or a payout: the page says what the provider says of it now.
+  def handle_info({:mishka_pay, kind, changed}, socket) when kind in [:refund, :payout] do
+    %{id: id, status: status} = Map.fetch!(changed, kind)
+    {:noreply, flash(socket, :info, "The #{kind} #{id} is #{status} now.")}
   end
 
   # What the site manages from its admin: products, prices, coupons, codes, links and bills.
@@ -549,6 +556,13 @@ defmodule ShopWeb.ShopLive do
         live={@live}
         names={@names}
         refund_form={@refund_form}
+      />
+
+      <.live_component
+        module={ShopWeb.PayByHandComponent}
+        id="by-hand"
+        tenant={@tenant}
+        member={@member}
       />
 
       <.live_component module={ShopWeb.SubscriptionsComponent} id="subscriptions" tenant={@tenant} />
@@ -789,7 +803,7 @@ defmodule ShopWeb.ShopLive do
 
   defp options("stripe", params) do
     %{
-      merchant_of_record: merchant(params["customer_id"], params["merchant_of_record"]),
+      merchant_of_record: on_off(params["merchant_of_record"]),
       discounts: discounts(params["discount_mode"], blank_nil(params["discount_id"])),
       allow_promotion_codes: (params["discount_mode"] == "typed" && true) || nil,
       automatic_tax: on_off(params["automatic_tax"]),
@@ -802,11 +816,6 @@ defmodule ShopWeb.ShopLive do
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
-
-  # Stripe Managed Payments sells to no customer account (`acct_`): a buyer made on Accounts v2
-  # buys with it off unless the form chose.
-  defp merchant("acct_" <> _buyer, choice) when choice in [nil, ""], do: false
-  defp merchant(_buyer, choice), do: on_off(choice)
 
   defp discounts("code", id) when is_binary(id), do: [%{promotion_code_id: id}]
   defp discounts("coupon", id) when is_binary(id), do: [%{coupon_id: id}]
