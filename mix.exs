@@ -88,10 +88,10 @@ defmodule MishkaPay.MixProject do
   defp deps do
     [
       # Providers, credentials and every extension point are mishka_installer plugins and events.
-      mishka_dep(:mishka_installer, "~> 0.1.18"),
+      mishka_dep(:mishka_installer, "~> 0.1.19"),
       # Every input and every answer of a provider is a guarded_struct (`not_nil_value` refuses
       # nil; 0.1.9 refuses a `struct:`, `structs:` or `sub_field` value of the wrong shape).
-      {:guarded_struct, "~> 0.1.11"},
+      {:guarded_struct, "~> 0.1.12"},
       # The HTTP client of every provider adapter.
       {:req, "~> 0.7"},
       # The webhook endpoint (`MishkaPay.Webhook`) is a Plug.
@@ -107,7 +107,7 @@ defmodule MishkaPay.MixProject do
       {:splode, "~> 0.3"},
       # The Ash layer (`MishkaPay.Ash.*`) compiles only when the host has Ash. Without it the SDK
       # works on plain structs.
-      {:ash, "~> 3.39 and >= 3.39.1", optional: true},
+      {:ash, "~> 3.39", optional: true},
       # The inbox processes each webhook event as an AshOban job, with retries.
       {:ash_oban, "~> 0.10.3", optional: true},
       # `mix igniter.install mishka_pay` sets a host up (`Mix.Tasks.MishkaPay.Install`).
