@@ -33,6 +33,7 @@ if Code.ensure_loaded?(Ash) do
             | :payment_link
             | :invoice
             | :webhook_rejection
+            | :offline_payment
     @type attribute :: {atom(), atom(), keyword()}
     @type action :: {atom(), Ash.Resource.Actions.action_type(), keyword()}
 
@@ -48,7 +49,8 @@ if Code.ensure_loaded?(Ash) do
       :promotion_code,
       :payment_link,
       :invoice,
-      :webhook_rejection
+      :webhook_rejection,
+      :offline_payment
     ]
 
     @objects MishkaPay.Ash.Object.Spec.kinds()
@@ -100,27 +102,35 @@ if Code.ensure_loaded?(Ash) do
     @spec action_names(kind()) :: [atom()]
     def action_names(kind), do: for({name, _type, _opts} <- actions(kind, []), do: name)
 
-    @doc "The listener macro module that keeps a resource of the kind current from webhooks."
-    @spec listener(kind()) :: module()
+    @doc """
+    The listener macro module that keeps a resource of the kind current from webhooks; `nil` for the
+    `:offline_payment` kind, which is itself where the payment is.
+    """
+    @spec listener(kind()) :: module() | nil
     def listener(:inbox), do: MishkaPay.Ash.Inbox.Listener
     def listener(:payment), do: MishkaPay.Ash.Payment.Listener
     def listener(:subscription), do: MishkaPay.Ash.Subscription.Listener
     def listener(:customer), do: MishkaPay.Ash.Customer.Listener
     def listener(:dispute), do: MishkaPay.Ash.Dispute.Listener
     def listener(:webhook_rejection), do: MishkaPay.Ash.Rejection.Listener
+    def listener(:offline_payment), do: nil
     def listener(kind) when kind in @objects, do: MishkaPay.Ash.Object.Listener
 
     @doc """
     Every listener a resource of the kind gets, each as `{name, macro module}`: its
     `MishkaPayListener`, and for the inbox also `MishkaPayAnswerListener`, which writes on each
-    event's row how long its webhook took to answer.
+    event's row how long its webhook took to answer, and `MishkaPayChangesListener`, which announces
+    a refund's and a payout's change.
     """
     @spec listeners(kind()) :: [{atom(), module()}]
     def listeners(:inbox),
       do: [
         {:MishkaPayListener, listener(:inbox)},
-        {:MishkaPayAnswerListener, MishkaPay.Ash.Inbox.Answer}
+        {:MishkaPayAnswerListener, MishkaPay.Ash.Inbox.Answer},
+        {:MishkaPayChangesListener, MishkaPay.Ash.Inbox.Changes}
       ]
+
+    def listeners(:offline_payment), do: []
 
     def listeners(kind), do: [{:MishkaPayListener, listener(kind)}]
 
@@ -138,6 +148,7 @@ if Code.ensure_loaded?(Ash) do
       [
         {:provider, :string, required()},
         {:tenant, :string, public()},
+        {:keys_owner, :string, [public?: false]},
         {:event_id, :string, required()},
         {:type, :string, required()},
         {:object_id, :string, public()},
@@ -174,6 +185,33 @@ if Code.ensure_loaded?(Ash) do
         {:count, :integer, required(default: 1)},
         {:last_at, :utc_datetime_usec, required()}
       ]
+    end
+
+    def attributes(:offline_payment) do
+      [
+        {:payment_id, :string, required()},
+        {:tenant, :string, public()},
+        {:request_key, :string, [allow_nil?: false, public?: false]},
+        {:status, :atom, required(constraints: [one_of: @payment_statuses])},
+        {:amount, :decimal, required()},
+        {:amount_tax, :decimal, public()},
+        {:amount_received, :decimal, required(default: 0)},
+        {:amount_refunded, :decimal, required(default: 0)},
+        {:currency, :string, required()},
+        {:method, :string, public()},
+        {:reference, :string, public()},
+        {:owner, :string, public()},
+        {:description, :string, public()},
+        {:customer_id, :string, public()},
+        {:customer_email, :string, public(sensitive?: true)},
+        {:customer_name, :string, public(sensitive?: true)},
+        {:metadata, :map, required(default: %{})},
+        {:items, {:array, :map}, required(default: [])},
+        {:movements, {:array, :map}, required(default: [])},
+        {:livemode, :boolean, required(default: false)},
+        {:opened_at, :utc_datetime_usec, required()}
+      ]
+      |> unwritable()
     end
 
     def attributes(:payment) do
@@ -351,9 +389,14 @@ if Code.ensure_loaded?(Ash) do
       ])
     end
 
-    @doc "The identity that keeps each provider object (or event) once."
+    @doc """
+    The identity that keeps each provider object (or event) once. An event is kept once per owner of
+    the keys that checked it (`MishkaPay.Event`, `:keys_owner`): two tenants on one provider account, each
+    with an endpoint of its own, each keep their copy, and one signed event sent to two paths of the
+    same keys is one row.
+    """
     @spec identity(kind()) :: {atom(), [atom()]}
-    def identity(:inbox), do: {:provider_event, [:provider, :event_id]}
+    def identity(:inbox), do: {:provider_event, [:provider, :keys_owner, :event_id]}
     def identity(:payment), do: {:provider_payment, [:provider, :provider_id]}
     def identity(:subscription), do: {:provider_subscription, [:provider, :provider_id]}
     def identity(:customer), do: {:provider_customer, [:provider, :provider_id]}
@@ -365,15 +408,27 @@ if Code.ensure_loaded?(Ash) do
     def identity(:payment_link), do: {:provider_payment_link, [:provider, :provider_id]}
     def identity(:invoice), do: {:provider_invoice, [:provider, :provider_id]}
 
+    def identity(:offline_payment), do: {:offline_request, [:tenant, :request_key]}
+
     def identity(:webhook_rejection),
       do: {:provider_rejection, [:provider, :tenant, :reason, :day]}
 
+    @doc "Every identity of a kind: `identity/1`, and for an offline payment also its id."
+    @spec identities(kind()) :: [{atom(), [atom()]}]
+    def identities(:offline_payment),
+      do: [identity(:offline_payment), {:offline_payment, [:payment_id]}]
+
+    def identities(kind), do: [identity(kind)]
+
     @doc """
-    The options of a kind's identity: a rejection's tenant may be nil (a site without keys), and
-    those rows count together, so its nils are not distinct.
+    The options of a kind's identity. A rejection's tenant may be nil (one set of keys, a site
+    without keys), as an event's owner may (a row kept before events had one), and those rows are the
+    same one's, so their nils are not distinct.
     """
     @spec identity_options(kind()) :: keyword()
-    def identity_options(:webhook_rejection), do: [nils_distinct?: false]
+    def identity_options(kind) when kind in [:inbox, :webhook_rejection, :offline_payment],
+      do: [nils_distinct?: false]
+
     def identity_options(_kind), do: []
 
     @doc """
@@ -387,6 +442,13 @@ if Code.ensure_loaded?(Ash) do
         money(:money, :amount),
         money(:money_refunded, :amount_refunded),
         money(:money_captured, :amount_captured)
+      ]
+
+    def calculations(:offline_payment),
+      do: [
+        money(:money, :amount),
+        money(:money_received, :amount_received),
+        money(:money_refunded, :amount_refunded)
       ]
 
     def calculations(:subscription) do
@@ -429,6 +491,7 @@ if Code.ensure_loaded?(Ash) do
     @spec actions(kind(), keyword()) :: [action()]
     def actions(:inbox, opts), do: kind_actions(:inbox, opts)
     def actions(:webhook_rejection, opts), do: kind_actions(:webhook_rejection, opts)
+    def actions(:offline_payment, opts), do: kind_actions(:offline_payment, opts)
 
     # Every provider object's kind also re-reads one row from its provider: `:resync`, the
     # admin's refresh, and what the `resync_after` trigger runs.
@@ -497,6 +560,24 @@ if Code.ensure_loaded?(Ash) do
       ]
     end
 
+    # Run by `MishkaPay.Ash.Offline.Store` alone: neither takes an input a host could pass on.
+    defp kind_actions(:offline_payment, _opts) do
+      write = change(MishkaPay.Ash.Offline.Store.Write)
+
+      [
+        {:open, :create,
+         [
+           accept: [],
+           arguments: [argument(:tenant, :string)],
+           upsert?: true,
+           upsert_identity: :offline_request,
+           upsert_fields: [],
+           changes: [write]
+         ]},
+        {:write, :update, [accept: [], require_atomic?: false, changes: [write]]}
+      ]
+    end
+
     defp kind_actions(:payment, opts) do
       [
         sync(:payment, :payment_id, {MishkaPay.Ash.Payment.Sync, announce(opts)}, opts[:user]),
@@ -512,7 +593,24 @@ if Code.ensure_loaded?(Ash) do
           argument(:reason, :atom,
             constraints: [one_of: [:requested_by_customer, :duplicate, :fraudulent]]
           ),
-          argument(:reference, :string)
+          argument(:reference, :string),
+          argument(:by, :string),
+          argument(:note, :string)
+        ]),
+        update(
+          :mark_paid,
+          {MishkaPay.Ash.Payment.Settle, [operation: :mark_paid] ++ announce(opts)},
+          [
+            argument(:amount, :term),
+            argument(:reference, :string),
+            argument(:by, :string),
+            argument(:note, :string),
+            argument(:received_at, :utc_datetime_usec)
+          ]
+        ),
+        update(:cancel, {MishkaPay.Ash.Payment.Settle, [operation: :cancel] ++ announce(opts)}, [
+          argument(:by, :string),
+          argument(:note, :string)
         ]),
         read_action(:refunds, {:array, :struct}, [items: [instance_of: MishkaPay.Refund]], [])
       ]
@@ -911,8 +1009,15 @@ if Code.ensure_loaded?(Ash) do
            {:provider_created_at, :utc_datetime_usec, public()},
            {:synced_at, :utc_datetime_usec, required()}
          ])
-      |> Enum.map(fn {name, type, opts} -> {name, type, Keyword.put(opts, :writable?, false)} end)
+      |> unwritable()
     end
+
+    defp unwritable(attributes),
+      do:
+        for(
+          {name, type, opts} <- attributes,
+          do: {name, type, Keyword.put(opts, :writable?, false)}
+        )
 
     defp money(name, field), do: {name, :term, {MishkaPay.Ash.Payment.Money, field: field}}
 

@@ -23,6 +23,9 @@ defmodule MishkaPay.Refund do
     * `:amount`: how much, a `Money`; left out, the whole payment.
     * `:reason`: `:requested_by_customer`, `:duplicate` or `:fraudulent`.
     * `:reference`: the caller's own id for this refund; needed when the tenant allows many.
+    * `:by`, `:note`: who gives the money back, any id the host gives, and what they add. Needed
+      (`:by`) and kept by a provider whose payments a person settles (`:by_hand`); the others keep
+      neither, so it is safe to send always.
 
   What the provider fills in: `:id`, `:status` (`:pending`, `:succeeded`, `:failed`, `:canceled`,
   `:requires_action`) and `:created_at`, and `:amount` when it was left out.
@@ -48,6 +51,9 @@ defmodule MishkaPay.Refund do
 
     field :reference, String.t(),
       derives: "sanitize(trim) validate(string, not_empty, max_len=200)"
+
+    field :by, String.t(), derives: "sanitize(trim) validate(string, not_empty, max_len=200)"
+    field :note, String.t(), derives: "sanitize(trim) validate(string, max_len=500)"
 
     field :id, String.t(), derives: "validate(string)"
 

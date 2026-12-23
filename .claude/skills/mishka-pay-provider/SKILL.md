@@ -41,6 +41,11 @@ Done when every row has an answer. A row with no answer is a capability you leav
 - A token the provider makes you fetch goes through `MishkaPay.Helpers.TokenCache` (ETS, no
   process in the path), dropped on a 401.
 - An id from a caller is checked by shape before it reaches a path.
+- `credential_fields/0` lists the keys a site must give (`MishkaPay.Credentials.Field`: label, help,
+  secret, required, the prefixes that tell test from live), so a host draws the form; `[]` when
+  there are none. Without it a host shows a usual list.
+- A provider with no network (payments a person settles) has `:by_hand` instead of `:webhook`:
+  `lib/mishka_pay/providers/offline.ex` is the example.
 - Visible messages go through `MishkaPay.Messages` (new key, `mix gettext.extract --merge`).
 - The moduledoc says how a payment goes at this provider, its keys, and what it refuses.
 

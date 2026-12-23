@@ -9,7 +9,8 @@ defmodule MishkaPay.Providers.PayPal.Mapper do
   back to Mishka Pay's structs. Pure: no request is made here.
   """
 
-  alias MishkaPay.{Checkout, Event, Invoice, Money, Payment, Plan, Price, Refund, Subscription}
+  alias MishkaPay.{Checkout, Event, Invoice, Money, Payment, Plan, Price, ProviderKit, Refund}
+  alias MishkaPay.Subscription
 
   @checkout_statuses %{
     "CREATED" => :open,
@@ -61,7 +62,7 @@ defmodule MishkaPay.Providers.PayPal.Mapper do
   def order_params(
         %Checkout{items: [%Price{amount: %{currency: currency}} | _] = items} = checkout
       ) do
-    lines = Enum.map(items, &{&1, split_tax(&1)})
+    lines = Enum.map(items, &{&1, ProviderKit.line_tax(&1)})
     item_total = sum(lines, fn {price, {unit, _tax}} -> Decimal.mult(unit, price.quantity) end)
     tax_total = sum(lines, fn {price, {_unit, tax}} -> Decimal.mult(tax || 0, price.quantity) end)
     taxed? = Enum.any?(lines, fn {_price, {_unit, tax}} -> not is_nil(tax) end)
@@ -128,23 +129,6 @@ defmodule MishkaPay.Providers.PayPal.Mapper do
     |> Map.merge(if tax, do: %{"tax" => money_param(tax, amount.currency)}, else: %{})
   end
 
-  # One unit of a line as PayPal takes it: the amount before tax and the tax on it, each rounded to
-  # the currency; no tax for a line with no percentage of its own.
-  defp split_tax(%Price{tax_percentage: nil, amount: amount}), do: {amount.amount, nil}
-
-  defp split_tax(%Price{tax_percentage: percentage, amount: amount} = price) do
-    rate = Decimal.div(percentage, 100)
-
-    case price.tax_behavior do
-      :inclusive ->
-        unit = amount.amount |> Decimal.div(Decimal.add(1, rate)) |> rounded(amount.currency)
-        {unit, Decimal.sub(amount.amount, unit)}
-
-      _exclusive ->
-        {amount.amount, amount.amount |> Decimal.mult(rate) |> rounded(amount.currency)}
-    end
-  end
-
   defp sum(lines, fun), do: Enum.reduce(lines, Decimal.new(0), &Decimal.add(&2, fun.(&1)))
 
   defp money_param(amount, currency),
@@ -154,14 +138,8 @@ defmodule MishkaPay.Providers.PayPal.Mapper do
   defp email(_none), do: %{}
 
   # PayPal's amounts are strings with the currency's own decimal places.
-  defp value(amount, currency), do: amount |> rounded(currency) |> Decimal.to_string(:normal)
-
-  defp rounded(amount, currency) do
-    {_currency, _minor, exponent, _remainder} =
-      currency |> Elixir.Money.new(amount) |> Elixir.Money.to_integer_exp()
-
-    Decimal.round(amount, -exponent)
-  end
+  defp value(amount, currency),
+    do: amount |> ProviderKit.rounded(currency) |> Decimal.to_string(:normal)
 
   @doc "The checkout with PayPal's answer: the Order's id, its approval page and status."
   @spec checkout(map(), Checkout.t()) :: Checkout.t()

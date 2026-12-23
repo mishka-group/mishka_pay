@@ -105,7 +105,7 @@ defmodule ShopWeb.PayoutsComponent do
       tenant: socket.assigns.tenant,
       amount: %{amount: String.trim(params["amount"] || ""), currency: params["currency"]},
       method: params["method"],
-      reference: "payout-#{System.unique_integer([:positive])}"
+      reference: "payout-#{Ash.UUID.generate()}"
     }
 
     case MishkaPay.create_payout(attrs) do

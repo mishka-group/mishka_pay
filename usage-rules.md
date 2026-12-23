@@ -3,7 +3,8 @@
 Mishka Pay (`:mishka_pay`) takes payments in Elixir projects: checkouts, payments, refunds,
 subscriptions and verified webhooks, the same way for every provider. Stripe is the full provider;
 PayPal is supported with a smaller set (checkout, refunds, subscriptions, webhooks and raw
-requests; see `usage-rules/paypal.md`). An optional Ash layer (the
+requests; see `usage-rules/paypal.md`); `"offline"` takes cash on delivery, bank transfers and
+payment at pickup (see `usage-rules/offline.md`). An optional Ash layer (the
 `MishkaPay.Ash.Resource` extension) stores events, payments, subscriptions, customers and disputes
 in the host's own resources.
 
@@ -61,7 +62,7 @@ defmodule MyApp.Pay.Keys do
   def credentials("stripe", tenant) do
     case MyApp.Sites.payment_settings(tenant) do
       %{stripe_secret_key: key} = s when is_binary(key) ->
-        %{secret_key: key, webhook_secret: s.stripe_webhook_secret, mode: :test, refunds: :once}
+        %{tenant: s.site_id, secret_key: key, webhook_secret: s.stripe_webhook_secret, mode: :test}
 
       _no_keys ->
         nil
@@ -71,6 +72,13 @@ defmodule MyApp.Pay.Keys do
   def credentials(_provider, _tenant), do: nil
 end
 ```
+
+- Never answer for any name asked (`credentials("stripe", _tenant)` with one set of keys): the tenant
+  of a webhook is its path, which the signature does not cover. Unknown name: `nil`. One set of keys
+  for the project: match `nil` and answer `tenant: nil`.
+- `tenant` in the answer is whose the keys are, as looked up, never the asked name sent back. The
+  webhook's event carries it and the inbox keeps the event once for it. Left out, the event is kept
+  once per webhook secret, under the path's tenant.
 
 Keys fields: `secret_key` (required), `publishable_key`, `webhook_secret`, `webhook_secrets`
 (older secrets still accepted while a rolled one runs out, see `usage-rules/webhooks.md`), `mode` (`:test`
@@ -109,6 +117,8 @@ Each tenant's webhook URL is `/pay/webhooks/<provider>/<tenant>`, for example
 | `MishkaPay.fetch_payment(provider, payment_id, tenant)` | `%MishkaPay.Payment{}` with status, buyer, card, refunds |
 | `MishkaPay.checkout(%{ui_mode: :embedded, return_url: url, ...})` | `%MishkaPay.Checkout{client_secret: secret}`: the provider's form inside the site's page |
 | `MishkaPay.capture_payment(provider, payment_id, tenant, amount: money)`, `cancel_payment/3` | the `%MishkaPay.Payment{}` after: a held (`:authorized`) payment taken, all or part, or let go |
+| `MishkaPay.mark_paid(%{provider: "offline", tenant:, payment_id:, by:, amount:, reference:})` (`MishkaPay.MoneyReceived`), `cancel_payment(provider, payment_id, tenant, by: user_id, note: why)` | the `%MishkaPay.Payment{}` after a person took money for a payment not made online, or ended it; the same money counts once |
+| `MishkaPay.credential_fields(provider)` | `{:ok, [%MishkaPay.Credentials.Field{}]}`: the fields of the form that asks a site for this provider's keys; `MishkaPay.Credentials.from_fields/2` makes the keys plugin's answer of its values |
 | `MishkaPay.create_payment_intent(attrs)` (`MishkaPay.PaymentIntent`: `:amount`, `:customer_id`, `:payment_method_id`, `:capture`, `:setup_future_usage`, `:automatic_payment_methods`, `:reference`, `:owner`), `fetch_payment_intent/3`, `update_payment_intent/1`, `confirm_payment_intent(p, id, tenant, payment_method_id: pm, return_url: url)`, `cancel_payment_intent/3` | `%MishkaPay.PaymentIntent{client_secret: secret}`: a payment on the site's own card form (Stripe Elements); paid, `fetch_payment/3` reads it by the same id; the provider needs `:intent` |
 | `MishkaPay.create_setup_intent(attrs)` (`MishkaPay.SetupIntent`: `:customer_id`, `:usage`, `:payment_method_id`, `:reference`), `fetch_setup_intent/3`, `confirm_setup_intent/4`, `cancel_setup_intent/3` | `%MishkaPay.SetupIntent{client_secret: secret}`: a card saved on the site's own form, no charge |
 | `MishkaPay.refund(attrs)` | `%MishkaPay.Refund{}` |
@@ -212,8 +222,8 @@ redirect(conn, external: checkout.url)
   `ex_money` `Money`. The amount may have at most the currency's own decimals.
 - **`reference`** is the host's own id for the sale (order id). It makes the idempotency key, so the
   same reference never opens two checkouts; it comes back on the payment. Always set it.
-- **`tenant`** is passed to every call in a multi-site project. A single-site project may leave it
-  `nil` and answer the same keys for every tenant.
+- **`tenant`** is passed to every call in a multi-site project. A single-site project leaves it
+  `nil`, and its keys plugin answers for `nil` alone.
 - A **subscription** is a checkout with `mode: :subscription`, items with `interval:` and an
   optional `trial_days:`. See `usage-rules/subscriptions.md`.
 - A **saved card** is a checkout with `mode: :setup` and a `currency:`, without items. It needs a
@@ -505,6 +515,7 @@ nothing. Supervise every listener like any child.
 | `usage-rules/ash.md` | storing events, payments, subscriptions, customers or disputes in Ash resources |
 | `usage-rules/testing.md` | tests of code that takes payments |
 | `usage-rules/providers.md` | writing a new provider, or a capability for one |
+| `usage-rules/offline.md` | cash on delivery, bank transfers, pay at pickup: payments a person settles |
 | `usage-rules/paypal.md` | anything PayPal: keys, checkout and capture, subscriptions, what it refuses |
 
 ## With the usage_rules package

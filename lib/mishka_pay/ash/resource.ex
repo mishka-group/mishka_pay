@@ -26,8 +26,8 @@ if Code.ensure_loaded?(Ash) do
           required: true,
           doc: """
           What the resource keeps: `:inbox` (each checked webhook event), `:webhook_rejection` (a
-          count of the webhook messages refused), `:payment`, `:subscription`, `:customer` or
-          `:dispute`; or what a site manages from its admin:
+          count of the webhook messages refused), `:payment`, `:offline_payment` (what
+          `MishkaPay.Providers.Offline` keeps), `:subscription`, `:customer` or `:dispute`; or what a site manages from its admin:
           `:product`, `:price`, `:coupon`, `:promotion_code`, `:payment_link` or `:invoice`
           (`MishkaPay.Ash.Object.Spec`).
           """
@@ -51,8 +51,9 @@ if Code.ensure_loaded?(Ash) do
           type: :boolean,
           default: true,
           doc: """
-          Fires `mishka_pay:<kind>:changed` after each write the provider answered. The inbox
-          announces nothing either way.
+          Fires `mishka_pay:<kind>:changed` after each write the provider answered. An inbox
+          announces the refunds and payouts its events change, which no resource keeps
+          (`MishkaPay.Ash.Inbox.Changes`).
           """
         ],
         code_interface?: [
@@ -155,8 +156,11 @@ if Code.ensure_loaded?(Ash) do
     It holds the event's provider, tenant, id, type, object, payment, subscription, dispute, mode
     and time (see `MishkaPay.Event`), its `:status` (`:pending`, `:processed`, `:failed`), the
     `:last_error` (kept from each failed try, while it is still tried again) and when it was
-    processed. An identity on provider and event id keeps each event once, however often the
-    provider sends it. `:received_at` is when the webhook took the request in, and
+    processed. An identity on provider, owner of the keys (`:keys_owner`,
+    `MishkaPay.Credentials.keys_owner/1`) and event id keeps each event once per owner, however
+    often the provider sends it and whatever path it comes to: two tenants on one provider
+    account, each with its own endpoint and webhook secret, each get the account's events, and a
+    message sent to two names of the same keys is one event. `:received_at` is when the webhook took the request in, and
     `:answer_ms` and `:answer_status` how long it took to answer it and with which status,
     written by `:answered` once the answer went out (`mishka_pay:webhook:answered`).
 
@@ -174,7 +178,9 @@ if Code.ensure_loaded?(Ash) do
 
     The trigger's worker and scheduler are `<Resource>.MishkaPayWorker` and
     `<Resource>.MishkaPayScheduler`. Its listener stores each event `MishkaPay.Webhook` checked,
-    and `<Resource>.MishkaPayAnswerListener` writes its answer time (`MishkaPay.Ash.Inbox.Answer`).
+    `<Resource>.MishkaPayAnswerListener` writes its answer time (`MishkaPay.Ash.Inbox.Answer`), and
+    `<Resource>.MishkaPayChangesListener` announces the refund or payout it changed
+    (`MishkaPay.Ash.Inbox.Changes`).
 
     ## `:webhook_rejection`
 
@@ -209,9 +215,25 @@ if Code.ensure_loaded?(Ash) do
         `MishkaPay.Refund` in the record's `:refund` metadata. How often a payment may be refunded
         is the tenant's runtime setting (`MishkaPay.Credentials`, `:refunds`). When the refund
         went through but the payment cannot be read again, the row counts the refund itself and
-        the next sync brings the provider's word.
+        the next sync brings the provider's word. `:by` and `:note` go to a provider whose
+        payments a person settles; `:by` is the actor's id, or the argument
+        of a call without an actor.
+      * `:mark_paid` records money a person took for a payment that is not paid online
+        (`MishkaPay.mark_paid/1`): all that is owed, or an `:amount` with its `:reference`; the actor's
+        id says who, or `:by` in a call without an actor; with neither it is refused. `:cancel` ends a payment not paid yet
+        (`MishkaPay.cancel_payment/4`). Both answer `Unsupported` for a provider that has no such
+        thing. Give them, like `:refund`, to staff alone in the resource's policies.
 
     Its listener syncs the payment each inbox event concerns.
+
+    ## `:offline_payment`
+
+    What `MishkaPay.Providers.Offline` keeps: the payment as the provider's own books hold it, with
+    each movement of money (who, when, how much, which reference). It is no copy of anything, so
+    never empty it. The `:payment` kind shows it like any provider's payment. It has no listener
+    and no code interface: only the provider writes it, one payment at a time under a row lock, so
+    its data layer needs transactions and `FOR UPDATE` (AshPostgres). Keep it global, like the
+    inbox; the provider keeps tenants apart itself.
 
     ## `:subscription`
 

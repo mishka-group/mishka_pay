@@ -21,6 +21,14 @@ defmodule ShopWeb.Router do
     live "/sell", SellLive
     post "/member", MemberController, :sign_in
     delete "/member", MemberController, :sign_out
+
+    live "/staff/sign-in", StaffSignInLive
+    post "/staff", StaffController, :sign_in
+    delete "/staff", StaffController, :sign_out
+
+    live_session :staff, on_mount: ShopWeb.StaffAuth do
+      live "/staff", StaffLive
+    end
   end
 
   # Other scopes may use custom stacks.

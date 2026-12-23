@@ -1012,7 +1012,18 @@ defmodule MishkaPay.Providers.StripeLiveTest do
       reference: "v2-checkout-#{run}"
     }
 
-    assert {:ok, %Checkout{id: "cs_test_" <> _}} = MishkaPay.checkout(checkout)
+    # This account sells as the merchant of record by default (Managed Payments).
+    assert {:ok, %Checkout{id: "cs_test_" <> _ = default_id}} = MishkaPay.checkout(checkout)
+
+    assert {:ok, %Checkout{id: "cs_test_" <> _ = managed_id}} =
+             MishkaPay.checkout(
+               Map.merge(checkout, %{merchant_of_record: true, reference: "v2-on-#{run}"})
+             )
+
+    for id <- [default_id, managed_id] do
+      assert {:ok, %Checkout{customer: %MishkaPay.Customer{id: ^customer}}} =
+               MishkaPay.fetch_checkout("stripe", id)
+    end
 
     assert {:ok, %Checkout{id: "cs_test_" <> _ = checkout_id}} =
              MishkaPay.checkout(

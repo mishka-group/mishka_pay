@@ -16,15 +16,33 @@ defmodule MishkaPay.Credentials do
         use MishkaPay.Credentials
 
         @impl MishkaPay.Credentials
-        def credentials("stripe", _tenant),
-          do: %{secret_key: System.fetch_env!("STRIPE_SECRET_KEY"), mode: :live}
+        def credentials("stripe", nil),
+          do: %{secret_key: System.fetch_env!("STRIPE_SECRET_KEY"), mode: :live, tenant: nil}
 
         def credentials(_provider, _tenant), do: nil
       end
 
-  Supervise it like any other plugin. A project with one site answers the same keys for every
-  tenant; a multi-site one reads the tenant's own. When several plugins listen, the first one that
-  answers wins, in the order of their `:priority` (50 by default).
+  Supervise it like any other plugin. A project with one site calls without a tenant and answers
+  `nil` for every other, as above; a multi-site one reads the tenant's own. When several plugins
+  listen, the first one that answers wins, in the order of their `:priority` (50 by default).
+
+  ## Whose keys they are
+
+  A webhook's tenant is what its path says, and the signature does not cover the path. So answer
+  only for a tenant that is really there, `nil` for any other name, and say in the answer whose the
+  keys are:
+
+      def credentials("stripe", site_id) do
+        with %{} = site <- MyApp.Sites.get(site_id),
+             do: %{secret_key: site.stripe_key, webhook_secret: site.stripe_hook, tenant: site.id}
+      end
+
+  `:tenant` is the one owner of these keys, whatever name asked for them; `nil` when one set serves
+  the whole project. A webhook's event then carries that tenant, not the path's
+  (`MishkaPay.Event`), and is kept once for it. Answer it only as looked up, never the asked name
+  sent back. Without `:tenant` the event keeps the path's, and is kept once for the webhook secret
+  that signed it (`keys_owner/1`): keys that answer to many names still take one event once, and
+  tenants with an endpoint and a secret of their own each take theirs.
 
   Besides keys, the answer carries the provider's settings for the tenant:
 
@@ -85,35 +103,43 @@ defmodule MishkaPay.Credentials do
   multi-site project carries its own and a change in its settings applies to the next call.
 
   The answer may use atom or string keys, and the mode may be `"test"` or `"live"`. Its own
-  `:provider` and `:tenant` are ignored: they always come from the call.
+  `:provider` is ignored, and the struct's `:tenant` is always the one the call named.
 
   `inspect/1` shows only the provider, the tenant and the mode, so a key never reaches a log line.
+
+  ## A form for a provider's keys
+
+  A provider says which of these it needs, each a `MishkaPay.Credentials.Field` with its label,
+  help and whether it is secret, and `fields/1` gives them (`MishkaPay.credential_fields/1` by the
+  provider's id). A provider that does not say gets the usual ones. `from_fields/2` turns what the
+  form took back into the map a keys plugin answers. `:secret_key` is required unless the provider
+  says it needs none.
   """
 
   alias MishkaPay.Helpers.Choice
 
   use GuardedStruct
 
-  alias MishkaPay.{Errors, Events}
+  alias MishkaPay.Credentials.Field
+  alias MishkaPay.{Errors, Events, Messages, Provider}
   alias MishkaPay.Helpers.Plugins
 
   @derive {Inspect, only: [:provider, :tenant, :mode]}
 
-  guardedstruct authorized_fields: true do
+  guardedstruct authorized_fields: true, main_validator: {__MODULE__, :has_secret} do
     field :provider, String.t(),
       enforce: true,
       derives: "sanitize(trim) validate(not_nil_value, string, not_empty)"
 
     field :tenant, term()
+    dynamic_field :owner
 
     field :mode, :test | :live,
       default: :test,
       derives: "validate(not_nil_value, enum=Atom[test::live])",
       validator: {__MODULE__, :mode}
 
-    field :secret_key, String.t(),
-      enforce: true,
-      derives: "sanitize(trim) validate(not_nil_value, string, not_empty)"
+    field :secret_key, String.t(), derives: "sanitize(trim) validate(string, not_empty)"
 
     field :publishable_key, String.t(), derives: "sanitize(trim) validate(string)"
     field :merchant_of_record, boolean(), derives: "validate(boolean)"
@@ -166,8 +192,8 @@ defmodule MishkaPay.Credentials do
   end
 
   @doc """
-  Answers with a map of this struct's fields for `provider` and `tenant` (without `:provider` and
-  `:tenant`, which come from the call), or `nil` when this plugin has no keys for them.
+  Answers with a map of this struct's fields for `provider` and `tenant`, with `:tenant` whose the
+  keys are (see "Whose keys they are"), or `nil` when this plugin has no keys for them.
   """
   @callback credentials(provider :: String.t(), tenant :: term()) :: map() | nil
 
@@ -252,13 +278,13 @@ defmodule MishkaPay.Credentials do
         "timeout is milliseconds (0 or more) or :infinity, got: #{inspect(other)}"
       )
 
-  # `:provider` and `:tenant` come from the call, whichever key form the answer used, and an
-  # `extra` given as nil takes its default.
+  # `:provider` and `:tenant` come from the call, whichever key form the answer used; the answer's
+  # own `:tenant` is the keys' owner. An `extra` given as nil takes its default.
   defp answer(%{credentials: %{} = keys}, provider, tenant) do
     keys
-    |> Map.drop([:provider, :tenant, "provider", "tenant"])
+    |> Map.drop([:provider, :tenant, :owner, "provider", "tenant", "owner"])
     |> Map.reject(fn {key, value} -> key in [:extra, "extra"] and is_nil(value) end)
-    |> Map.merge(%{provider: provider, tenant: tenant})
+    |> Map.merge(%{provider: provider, tenant: tenant, owner: owner(keys)})
     |> builder()
     |> Errors.from_builder()
   end
@@ -272,10 +298,49 @@ defmodule MishkaPay.Credentials do
          %{
            field: :credentials,
            action: :answer,
-           message: MishkaPay.Messages.text(:keys_answer)
+           message: Messages.text(:keys_answer)
          }
        ]}
     )
+  end
+
+  # What the answer says of whose keys they are; nil when it says nothing.
+  defp owner(%{tenant: tenant}), do: %{tenant: text(tenant)}
+  defp owner(%{"tenant" => tenant}), do: %{tenant: text(tenant)}
+  defp owner(_unsaid), do: nil
+
+  defp text(nil), do: nil
+  defp text(tenant), do: to_string(tenant)
+
+  @doc """
+  Whose an event checked with `keys` is: the `:tenant` it carries, and the `:keys_owner` it is kept
+  once for (`MishkaPay.Event`).
+
+  Keys that say their tenant own it by that name. Keys that say none own it by their webhook secret
+  (one provider endpoint has one; a hash of it, never the secret), so the same signed message sent to
+  another tenant's path is the same event; keys without one, by their secret key and account; keys
+  with neither, by the tenant asked for.
+  """
+  @spec keys_owner(t()) :: %{tenant: term(), keys_owner: String.t()}
+  def keys_owner(%__MODULE__{owner: %{tenant: tenant}}),
+    do: %{tenant: tenant, keys_owner: owner_named(tenant)}
+
+  def keys_owner(%__MODULE__{tenant: tenant} = keys) do
+    case {webhook_secrets(keys), keys.secret_key} do
+      {[_ | _] = secrets, _key} -> %{tenant: tenant, keys_owner: hashed(List.last(secrets))}
+      {[], nil} -> %{tenant: tenant, keys_owner: owner_named(tenant)}
+      {[], key} -> %{tenant: tenant, keys_owner: hashed({key, keys.account_id})}
+    end
+  end
+
+  @doc "The `:keys_owner` of an event that belongs to `tenant` by name."
+  @spec owner_named(term()) :: String.t()
+  def owner_named(nil), do: "all"
+  def owner_named(tenant), do: "tenant:" <> to_string(tenant)
+
+  defp hashed(material) do
+    digest = :crypto.hash(:sha256, :erlang.term_to_binary({"mishka_pay owner", material}))
+    "keys:" <> Base.url_encode64(digest, padding: false)
   end
 
   @doc """
@@ -286,6 +351,111 @@ defmodule MishkaPay.Credentials do
   def webhook_secrets(%__MODULE__{webhook_secret: secret, webhook_secrets: secrets}),
     do: [secret | secrets] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.uniq()
 
+  @doc """
+  What a form asks for `provider`'s keys (a provider module): its own `credential_fields/0`, or,
+  when it has none, the secret key (required), the publishable key and, with `:webhook`, the
+  webhook secret. The labels and the help are in the caller's locale.
+  """
+  @spec fields(module()) :: [Field.t()]
+  def fields(provider) do
+    case Code.ensure_loaded?(provider) and function_exported?(provider, :credential_fields, 0) do
+      true -> provider.credential_fields()
+      false -> usual_fields(provider)
+    end
+  end
+
+  defp usual_fields(provider) do
+    named = [provider: provider.label()]
+
+    keys = [
+      %Field{
+        key: :secret_key,
+        label: Messages.text(:field_secret_key),
+        help: Messages.text(:field_secret_key_help, named),
+        secret: true,
+        required: true
+      },
+      %Field{
+        key: :publishable_key,
+        label: Messages.text(:field_publishable_key),
+        help: Messages.text(:field_publishable_key_help, named)
+      }
+    ]
+
+    case :webhook in provider.capabilities() do
+      true ->
+        keys ++
+          [
+            %Field{
+              key: :webhook_secret,
+              label: Messages.text(:field_webhook_secret),
+              help: Messages.text(:field_webhook_secret_help, named),
+              secret: true
+            }
+          ]
+
+      false ->
+        keys
+    end
+  end
+
+  @doc """
+  The map a keys plugin answers, from `values` (a form's params, by the field's name as an atom or
+  a string): each value trimmed and under its field's own place (`:extra` for a field that says
+  so), empty ones and those of no field left out. Add `:mode` and the site's other settings to it.
+
+      iex> fields = [
+      ...>   %MishkaPay.Credentials.Field{key: :secret_key, label: "Secret key"},
+      ...>   %MishkaPay.Credentials.Field{key: :region, label: "Region", extra: true}
+      ...> ]
+      iex> MishkaPay.Credentials.from_fields(fields, %{"secret_key" => " sk_1 ", "region" => "eu"})
+      %{secret_key: "sk_1", extra: %{region: "eu"}}
+  """
+  @spec from_fields([Field.t()], map()) :: map()
+  def from_fields(fields, values) when is_list(fields) and is_map(values) do
+    Enum.reduce(fields, %{}, fn %Field{key: key} = field, keys ->
+      case value(values, key) do
+        nil -> keys
+        value when field.extra -> put_in(keys, [Access.key(:extra, %{}), key], value)
+        value -> Map.put(keys, key, value)
+      end
+    end)
+  end
+
+  defp value(values, key) do
+    case Map.get(values, key, Map.get(values, Atom.to_string(key))) do
+      text when is_binary(text) -> text |> String.trim() |> filled()
+      other -> other
+    end
+  end
+
+  defp filled(""), do: nil
+  defp filled(text), do: text
+
+  # The secret key is there unless the provider says it needs none (one with no key at all).
+  @doc false
+  def has_secret(attrs) do
+    case {Map.get(attrs, :secret_key), needs_secret?(attrs)} do
+      {nil, true} ->
+        {:error,
+         %{field: :secret_key, action: :enforce, message: Messages.text(:field_secret_key_needed)}}
+
+      _has_or_needs_none ->
+        {:ok, attrs}
+    end
+  end
+
+  defp needs_secret?(%{secret_key: key}) when not is_nil(key), do: true
+
+  defp needs_secret?(attrs) do
+    with id when is_binary(id) <- attrs[:provider],
+         {:ok, provider} <- Provider.installed(id) do
+      provider |> fields() |> Enum.any?(&(&1.key == :secret_key and &1.required))
+    else
+      _not_installed -> true
+    end
+  end
+
   @doc false
   def secret_list(field, nil), do: {:ok, field, []}
 
@@ -294,11 +464,11 @@ defmodule MishkaPay.Credentials do
 
     case Enum.all?(trimmed, &(is_binary(&1) and &1 != "")) do
       true -> {:ok, field, trimmed}
-      false -> {:error, field, MishkaPay.Messages.text(:webhook_secrets)}
+      false -> {:error, field, Messages.text(:webhook_secrets)}
     end
   end
 
-  def secret_list(field, _other), do: {:error, field, MishkaPay.Messages.text(:webhook_secrets)}
+  def secret_list(field, _other), do: {:error, field, Messages.text(:webhook_secrets)}
 
   # A plugin that reads its keys from JSON or settings answers the mode as a string.
   @doc false

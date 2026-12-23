@@ -87,7 +87,7 @@ defmodule ShopWeb.ConnectComponent do
       dashboard: form["dashboard"],
       country: form["country"],
       email: blank(form["email"]),
-      reference: "shop-seller-#{System.unique_integer([:positive])}"
+      reference: "shop-seller-#{Ash.UUID.generate()}"
     }
 
     new_socket =
@@ -158,7 +158,7 @@ defmodule ShopWeb.ConnectComponent do
              amount: %{amount: String.trim(params["amount"] || ""), currency: params["currency"]},
              destination: params["destination"],
              description: blank(params["description"]),
-             reference: "shop-transfer-#{System.unique_integer([:positive])}"
+             reference: "shop-transfer-#{Ash.UUID.generate()}"
            }) do
         {:ok, transfer} ->
           socket

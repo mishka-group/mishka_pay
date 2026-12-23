@@ -2390,6 +2390,21 @@ defmodule MishkaPay.Providers.StripeTest do
                MishkaPay.fetch_checkout("stripe", "cs_1/../../v1/charges", "site-a")
     end
 
+    test "a customer account buys with merchant of record on, by the checkout or by the keys" do
+      sold = %MishkaPay.Checkout{params_checkout() | customer: %MishkaPay.Customer{id: "acct_1"}}
+
+      for {checkout, keys} <- [
+            {%{sold | merchant_of_record: true}, %{}},
+            {%{sold | merchant_of_record: nil}, %{merchant_of_record: true}}
+          ] do
+        assert %{"customer_account" => "acct_1", "managed_payments" => %{"enabled" => true}} =
+                 Stripe.Mapper.checkout_params(checkout, keys)
+      end
+
+      managed = Map.merge(@checkout, %{customer: %{id: "acct_1"}, merchant_of_record: true})
+      assert {:ok, %Checkout{status: :open}} = MishkaPay.checkout(managed)
+    end
+
     test "a tax code and the merchant-of-record choice are sent as Stripe expects" do
       ebook = [
         %{name: "Ebook", amount: %{amount: "19.99", currency: "USD"}, tax_code: "txcd_10302000"}

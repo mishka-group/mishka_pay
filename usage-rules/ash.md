@@ -25,7 +25,7 @@ defmodule MyApp.Pay.Subscription do
     extensions: [MishkaPay.Ash.Resource]
 
   mishka_pay do
-    kind :subscription                     # :inbox | :webhook_rejection | :payment | :subscription | :customer | :dispute
+    kind :subscription                     # :inbox | :webhook_rejection | :payment | :offline_payment | :subscription | :customer | :dispute
     actions [:sync, :cancel]               # optional; default: every action of the kind
     listen? true                           # default: <Resource>.MishkaPayListener is made
     announce? true                         # default: mishka_pay:subscription:changed after writes
@@ -48,6 +48,9 @@ end
   keys, an unreadable or too large body), one row per `provider`, `tenant`, `reason` and `day`
   with its `count` and `last_at`; never a body. Keep it global like the inbox (no `tenant_from`,
   no multitenancy). Its `:count` action is run by its listener.
+- `kind :offline_payment` is where `MishkaPay.Providers.Offline` keeps its payments (see
+  `usage-rules/offline.md`). It is the only record of that money: never empty the table. Only the
+  provider writes it; act on the `:payment` row.
 - What the host defines itself is kept: an attribute, identity, calculation, action, relationship
   or code interface of the same name is never added again (change a type that way).
 - An action the kind does not have, an `:inbox` without all of its actions, or an `:inbox`
@@ -134,10 +137,15 @@ The same provider object in two sites is two rows, one per site (`MishkaPay.Ash.
 - Read-only generic actions: payment `:refunds`, subscription `:upcoming_invoice` and
   `:preview_change` (the `:change` arguments), each with the row's `id`.
 - `:register` with a `reference` reuses the site's customer for it.
+- The inbox's identity is `:provider`, `:keys_owner` (`MishkaPay.Credentials.keys_owner/1`) and
+  `:event_id`: sites that share one provider account, each with its own endpoint and webhook secret,
+  each keep and work their own copy, and one signed message sent to two paths of the same keys is one
+  row. Such a site also hears of the others' payments: match a payment's `:reference` before acting.
 - `keep_events_for 30` (inbox, default): processed events are deleted daily; `:forever` keeps them.
 - Inbox rows keep `received_at` (the webhook took the request in), `answer_ms` and
   `answer_status` (how long the answer took, written by `:answered` after it went out); an inbox
-  gets two listeners, `<Inbox>.MishkaPayListener` and `<Inbox>.MishkaPayAnswerListener`
+  gets three listeners, `<Inbox>.MishkaPayListener`, `<Inbox>.MishkaPayAnswerListener` and
+  `<Inbox>.MishkaPayChangesListener` (tells a changed refund or payout)
   (`MishkaPay.Ash.Resource.Info.listeners/1`).
 - Inbox telemetry: `[:mishka_pay, :inbox, :process, :stop]` (`:outcome`, `:lag`) and
   `[:mishka_pay, :inbox, :failed]`.
@@ -166,13 +174,15 @@ MishkaPay.Ash.subscribed?(MyApp.Pay.Subscription, user, tenant: site.id)
 
 | Resource | Action | Args |
 |---|---|---|
-| Inbox | `:receive` (by the listener) | the event; stored once per provider event id |
+| Inbox | `:receive` (by the listener) | the event; stored once per provider, owner of the keys and event id |
 | Inbox | `:process`, `:note_error`, `:fail` (by its AshOban trigger); `:skip`, `:bring_back` (by a person) | none; `fail` takes `error`, `skip` takes `reason` and `by` |
 | Inbox | `:answered` (by its answer listener) | `answer_ms`, `answer_status` |
 | Webhook rejection | `:count` (by its listener) | `provider`, `tenant`, `reason`, `day`, `last_at`; adds one to the day's row |
 | Payment | `:sync` | `provider`, `payment_id`, `tenant` |
 | Payment | `:start_checkout` (generic) | `checkout` (the map `MishkaPay.checkout/1` takes) |
-| Payment | `:refund` (update) | `amount`, `reason`, `reference` |
+| Payment | `:refund` (update) | `amount`, `reason`, `reference`, `by`, `note` |
+| Payment | `:mark_paid` (update; provider with `:by_hand`) | `amount`, `reference`, `by` (only without an actor; else it is the actor's id), `note`, `received_at` |
+| Payment | `:cancel` (update; provider with `:by_hand` or `:capture`) | `by` (only without an actor; else it is the actor's id), `note` |
 | Subscription | `:sync` | `provider`, `subscription_id`, `tenant` |
 | Subscription | `:cancel` (update) | `at`: `:period_end` (default) or `:now` |
 | Subscription | `:resume` (update) | none |
@@ -201,6 +211,9 @@ MishkaPay.Ash.subscribed?(MyApp.Pay.Subscription, user, tenant: site.id)
   / `mishka_pay:dispute:changed` with `%{payment | subscription | customer | dispute: struct,
   record: row}`. The
   host's own Ash notifiers (e.g. `Ash.Notifier.PubSub`) also see every action.
+- `mishka_pay:refund:changed` (`%{refund:, record: payment row}`) fires after the `:refund` action and
+  after a refund's webhook was worked; `mishka_pay:payout:changed` (`%{payout:, record: nil}`) after a
+  payout's webhook. Each may be told more than once: go by the `:id` and `:status`.
 - Every resource also gets the primary `:read`; with `code_interface? true` each action is a
   function of the resource named like it (`receive_event` for the inbox's `:receive`).
 - Errors are Ash errors on their fields (`MishkaPay.Ash.to_ash_error/1`); show

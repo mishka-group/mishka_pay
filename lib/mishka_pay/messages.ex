@@ -154,6 +154,34 @@ defmodule MishkaPay.Messages do
           | :delay_days_most
           | :payment_id_alone
           | :registration_past
+          | :field_secret_key
+          | :field_secret_key_help
+          | :field_secret_key_needed
+          | :field_publishable_key
+          | :field_publishable_key_help
+          | :field_webhook_secret
+          | :field_webhook_secret_help
+          | :stripe_secret_key_help
+          | :stripe_publishable_key_help
+          | :stripe_webhook_secret_help
+          | :paypal_client_id
+          | :paypal_client_id_help
+          | :paypal_secret
+          | :paypal_secret_help
+          | :paypal_webhook_id
+          | :paypal_webhook_id_help
+          | :offline_total
+          | :offline_store
+          | :offline_id
+          | :by_needed
+          | :note_text
+          | :received_canceled
+          | :received_refunded
+          | :received_all
+          | :received_over
+          | :received_reference
+          | :cancel_received
+          | :offline_write
           | :return_no_checkout
           | :merchant_of_record_off
           | :portal_feature_off
@@ -1076,4 +1104,132 @@ defmodule MishkaPay.Messages do
 
   defp msgid(:unsupported),
     do: dgettext_noop("mishka_pay", "%{provider} does not support %{operation}")
+
+  defp msgid(:field_secret_key),
+    do: dgettext_noop("mishka_pay", "Secret key")
+
+  defp msgid(:field_secret_key_help),
+    do: dgettext_noop("mishka_pay", "What the server calls %{provider} with. Keep it private.")
+
+  defp msgid(:field_secret_key_needed),
+    do: dgettext_noop("mishka_pay", "The secret_key field is required")
+
+  defp msgid(:field_publishable_key),
+    do: dgettext_noop("mishka_pay", "Publishable key")
+
+  defp msgid(:field_publishable_key_help),
+    do: dgettext_noop("mishka_pay", "The key %{provider} lets a page show.")
+
+  defp msgid(:field_webhook_secret),
+    do: dgettext_noop("mishka_pay", "Webhook signing secret")
+
+  defp msgid(:field_webhook_secret_help),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "What %{provider} signs its webhooks with. A webhook is refused without it."
+      )
+
+  defp msgid(:stripe_secret_key_help),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "Developers, API keys in the Stripe Dashboard. It starts with sk_test_ (or rk_test_ for a restricted key) in test mode, and with sk_live_ (or rk_live_) in live mode."
+      )
+
+  defp msgid(:stripe_publishable_key_help),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "Beside the secret key in the Stripe Dashboard. It starts with pk_test_ or pk_live_, and only a card form on your own page needs it."
+      )
+
+  defp msgid(:stripe_webhook_secret_help),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "The signing secret of this site's webhook endpoint in Stripe. It starts with whsec_. A webhook is refused without it."
+      )
+
+  defp msgid(:paypal_client_id),
+    do: dgettext_noop("mishka_pay", "Client ID")
+
+  defp msgid(:paypal_client_id_help),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "Apps and Credentials in the PayPal Developer Dashboard. A sandbox app's for test mode, a live app's for live mode."
+      )
+
+  defp msgid(:paypal_secret),
+    do: dgettext_noop("mishka_pay", "Client secret")
+
+  defp msgid(:paypal_secret_help),
+    do: dgettext_noop("mishka_pay", "Beside the client ID of the same app. Keep it private.")
+
+  defp msgid(:paypal_webhook_id),
+    do: dgettext_noop("mishka_pay", "Webhook ID")
+
+  defp msgid(:paypal_webhook_id_help),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "The ID of this site's webhook in the same app, capital letters and digits. A webhook is refused without it."
+      )
+
+  defp msgid(:offline_total),
+    do: dgettext_noop("mishka_pay", "What is sold must come to more than zero")
+
+  defp msgid(:offline_store),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "The offline provider has no store. Set config :mishka_pay, MishkaPay.Providers.Offline, store: a resource of kind :offline_payment, or the store under :extra in the site's keys"
+      )
+
+  defp msgid(:offline_id),
+    do: dgettext_noop("mishka_pay", "The %{field} field is not an id of an offline payment")
+
+  defp msgid(:by_needed),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "Say who does it: the by field is an id of up to 200 characters"
+      )
+
+  defp msgid(:note_text),
+    do: dgettext_noop("mishka_pay", "The note field is text of up to 500 characters")
+
+  defp msgid(:received_canceled),
+    do: dgettext_noop("mishka_pay", "The payment is canceled: open a new one to take money")
+
+  defp msgid(:received_refunded),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "Money was given back on this payment: open a new one to take money"
+      )
+
+  defp msgid(:received_all),
+    do: dgettext_noop("mishka_pay", "The payment is received in full: nothing is left to take")
+
+  defp msgid(:received_over),
+    do: dgettext_noop("mishka_pay", "The amount field is more than is still owed on the payment")
+
+  defp msgid(:received_reference),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "A part of the money needs its own reference, so the same money is never counted twice"
+      )
+
+  defp msgid(:cancel_received),
+    do:
+      dgettext_noop(
+        "mishka_pay",
+        "Money was received for this payment: refund it instead of canceling it"
+      )
+
+  defp msgid(:offline_write),
+    do: dgettext_noop("mishka_pay", "An offline payment is changed through MishkaPay only")
 end

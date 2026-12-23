@@ -53,7 +53,7 @@ defmodule MishkaPay.PubSubTest do
       Code.compile_quoted(
         quote do
           defmodule MishkaPay.Support.BadBroadcast do
-            use MishkaPay.PubSub, pubsub: Nope, kinds: [:refund]
+            use MishkaPay.PubSub, pubsub: Nope, kinds: [:nothing]
           end
         end
       )

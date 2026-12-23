@@ -640,7 +640,7 @@ defmodule ShopWeb.UsageComponent do
     """
   end
 
-  defp reference, do: "use-#{System.unique_integer([:positive])}"
+  defp reference, do: "use-#{Ash.UUID.generate()}"
 
   defp done(socket, message), do: assign(socket, notice: message, error: nil)
 

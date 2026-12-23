@@ -10,6 +10,7 @@ defmodule Shop.Pay do
     resource Shop.Pay.WebhookEvent
     resource Shop.Pay.WebhookRejection
     resource Shop.Pay.Payment
+    resource Shop.Pay.OfflinePayment
     resource Shop.Pay.Subscription
     resource Shop.Pay.Customer
     resource Shop.Pay.Dispute
