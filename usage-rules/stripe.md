@@ -504,12 +504,8 @@ refunds and the customer in one request, and answers `:status`, `:amount`, `:amo
   `stripe_customer_id`), usage summaries, entitlements and tax calculations: these take only a
   `cus_` id, and an `acct_` one is `Errors.Invalid` on `:customer_id` before any request. A
   customer that needs them is made with `api: :v1`.
-- Stripe Managed Payments (merchant of record) sells to no customer account: a checkout for an
-  `acct_` customer with `merchant_of_record: true` (the checkout's or the keys') is
-  `Errors.Invalid` on `:customer` before any request, and on an account whose default is Managed
-  Payments Stripe answers `Errors.Rejected` with code `"resource_missing"` on `customer_account`
-  ("No such customer", checked live). Sell to a v2 customer with `merchant_of_record: false`, or
-  give that buyer a v1 Customer. A setup checkout turns Managed Payments off itself.
+- A checkout sells to a v2 customer with Stripe Managed Payments (merchant of record) on or off
+  (checked live). A setup checkout turns Managed Payments off itself.
 - `list_customers/3` on v2 is `GET /v2/core/accounts` with the customer configuration: at most 20
   a page, only each account's own fields (no identity, so no phone or address), and no `email:`
   filter (`Errors.Invalid` on `:email`). `search_customers/3` is Stripe's Customer search

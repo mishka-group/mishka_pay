@@ -8,6 +8,7 @@
 - Keys: `MishkaPay.credential_fields/1` lists the credential fields a provider needs (label, help, secret or not, required, how a value shows test or live), so a host draws the form of any provider and hands it to `MishkaPay.Credentials.from_fields/2`. A provider without the new optional `credential_fields/0` callback gets a usual list
 - Events: `mishka_pay:refund:changed` and `mishka_pay:payout:changed` tell a refund and a payout that changed, read again from the provider, as the payment's change is told; `MishkaPay.PubSub` broadcasts both (`:refund`, `:payout`), so a page subscribed to every kind needs a clause for them
 - Keys: `secret_key` is no longer required of a provider that has none; Stripe and PayPal answer without it as before
+- Stripe: a customer made on Accounts v2 (`acct_...`) buys through a checkout with Managed Payments (merchant of record) on. Stripe refused it before and takes it now, so `MishkaPay.checkout/1` no longer answers `Errors.Invalid` on `:customer` for it.
 
 ## 0.0.4
 
