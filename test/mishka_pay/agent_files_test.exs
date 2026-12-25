@@ -19,8 +19,9 @@ defmodule MishkaPay.AgentFilesTest do
   ]
   @roots ~w(docs/ usage-rules/ .claude/ lib/ test/ config/ priv/)
 
-  # The hard rules every Mishka repo shares, in their order. Those of the CMS's extensions alone are not here. A rule taken out, renamed or
-  # renumbered fails here: it is changed here only when the owner changes it.
+  # The hard rules every Mishka repo shares, in their order. Those of the CMS's extensions alone
+  # are not here. A rule taken out, renamed or renumbered fails here: it is changed here only when
+  # the owner changes it.
   @rules [
     "Think before coding",
     "Simplicity first",
