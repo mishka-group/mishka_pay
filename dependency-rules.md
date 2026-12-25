@@ -1,0 +1,11 @@
+# Usage rules of the dependencies
+
+`mix usage_rules.sync --yes` writes them below, between its markers, as links that start at the root; never edit those
+lines by hand. What is written by hand stands above them.
+
+The task comes from the `usage_rules` package, which is no dependency here yet, so nothing is synced: until `TODO.md` loses its
+line, read a library's rules in `deps/<package>/usage-rules.md`. The task `mix mishka_pay.usage_rules` is another thing: it checks our own
+rules.
+
+<!-- usage-rules-start -->
+<!-- usage-rules-end -->
